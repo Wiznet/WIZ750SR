@@ -1,3 +1,4 @@
+#include "mbtcp.h"
 #include <string.h>
 #include "common.h"
 #include "W7500x_wztoe.h"
@@ -286,6 +287,7 @@ void proc_SEG_udp(uint8_t sock)
 			break;
 			
 		case SOCK_CLOSED:
+            mbTCPReset();
 			//reset_SEG_timeflags();
 			BUFFER_CLEAR(data_rx);
 		
@@ -390,7 +392,8 @@ void proc_SEG_tcp_client(uint8_t sock)
 				// Debug message enable flag: TCP client sokect open 
 				isSocketOpen_TCPclient = OFF;
 				
-				setSn_IR(sock, Sn_IR_CON);
+				mbTCPReset();
+                setSn_IR(sock, Sn_IR_CON);
 			}
 			
 			// Serial to Ethernet process
@@ -449,6 +452,7 @@ void proc_SEG_tcp_client(uint8_t sock)
 		
 		case SOCK_FIN_WAIT:
 		case SOCK_CLOSED:
+            mbTCPReset();
 			set_device_status(ST_OPEN);
 			reset_SEG_timeflags();
 			
@@ -537,7 +541,8 @@ void proc_SEG_tcp_server(uint8_t sock)
 				// UART Ring buffer clear
 				BUFFER_CLEAR(data_rx);
 				
-				setSn_IR(sock, Sn_IR_CON);
+				mbTCPReset();
+                setSn_IR(sock, Sn_IR_CON);
 			}
 			
 			// Serial to Ethernet process
@@ -634,6 +639,7 @@ void proc_SEG_tcp_server(uint8_t sock)
 		
 		case SOCK_FIN_WAIT:
 		case SOCK_CLOSED:
+            mbTCPReset();
 			set_device_status(ST_OPEN);
 			reset_SEG_timeflags();
 			
@@ -782,7 +788,8 @@ void proc_SEG_tcp_mixed(uint8_t sock)
 				reconnection_count = 0;
 #endif
 				
-				setSn_IR(sock, Sn_IR_CON);
+				mbTCPReset();
+                setSn_IR(sock, Sn_IR_CON);
 			}
 			
 			// Serial to Ethernet process
@@ -858,6 +865,7 @@ void proc_SEG_tcp_mixed(uint8_t sock)
 		
 		case SOCK_FIN_WAIT:
 		case SOCK_CLOSED:
+            mbTCPReset();
 			set_device_status(ST_OPEN);
 
 			if(mixed_state == MIXED_SERVER) // MIXED_SERVER
@@ -1065,6 +1073,7 @@ uint16_t get_serial_data(void)
 
 void ether_to_uart(uint8_t sock)
 {
+    int32_t received;
 	struct __network_info *netinfo = (struct __network_info *)&(get_DevConfig_pointer()->network_info);
 	struct __serial_info *serial = (struct __serial_info *)get_DevConfig_pointer()->serial_info;
 	struct __options *option = (struct __options *)&(get_DevConfig_pointer()->options);
@@ -1089,7 +1098,10 @@ void ether_to_uart(uint8_t sock)
 		switch(getSn_SR(sock))
 		{
 			case SOCK_UDP: // UDP_MODE
-				e2u_size = recvfrom(sock, g_recv_buf, len, peerip, &peerport);
+				received = recvfrom(sock, g_recv_buf, len, peerip, &peerport);
+                if(received <= 0 || received > len) { e2u_size = 0; return; }
+                e2u_size = (uint16_t)received;
+                len = e2u_size;
 				
 				if(memcmp(peerip_tmp, peerip, 4) !=  0)
 				{
@@ -1100,7 +1112,10 @@ void ether_to_uart(uint8_t sock)
 			
 			case SOCK_ESTABLISHED: // TCP_SERVER_MODE, TCP_CLIENT_MODE, TCP_MIXED_MODE
 			case SOCK_CLOSE_WAIT:
-				e2u_size = recv(sock, g_recv_buf, len);
+				received = recv(sock, g_recv_buf, len);
+                if(received <= 0 || received > len) { e2u_size = 0; return; }
+                e2u_size = (uint16_t)received;
+                len = e2u_size;
 				break;
 			
 			default:
@@ -1226,6 +1241,7 @@ uint8_t process_socket_termination(uint8_t sock)
 	struct __network_info *net = (struct __network_info *)get_DevConfig_pointer()->network_info;
 	uint8_t sock_status = getSn_SR(sock);
 	
+	mbTCPReset();
 	if(sock_status == SOCK_CLOSED) return sock;
 	
 	if(net->working_mode != UDP_MODE) // TCP_SERVER_MODE / TCP_CLIENT_MODE / TCP_MIXED_MODE

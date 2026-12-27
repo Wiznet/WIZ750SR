@@ -67,6 +67,7 @@
 
 #include "segcp.h"
 #include "configData.h"
+#include "boot_id.h"
 
 
 /* Private typedef -----------------------------------------------------------*/
@@ -126,6 +127,14 @@ uint8_t flag_s2e_application_running = OFF;
 uint8_t flag_process_dhcp_success = OFF;
 uint8_t flag_process_ip_success = OFF;
 
+// v1.5.0: Boot identification block (boot_id.h). App searches the Boot area for it.
+const boot_id_t g_boot_id __attribute__((used)) =
+{
+	BOOT_ID_MAGIC,
+	{MAJOR_VER, MINOR_VER, MAINTENANCE_VER},
+	{0}
+};
+
 /**
   * @brief  Main program
   * @param  None
@@ -137,7 +146,9 @@ int main(void)
 	uint8_t appjump_enable = OFF;
 	uint8_t ret = 0;
 	int rst_info = 0;
-	
+
+	(void)*(volatile const uint8_t *)&g_boot_id; // keep the Boot ID block referenced so the linker does not remove it
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// W7500x Hardware Initialize
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -233,6 +244,21 @@ int main(void)
 #ifdef __USE_BOOT_ENTRY__
 		else if(get_boot_entry_pin() == 0) appjump_enable = OFF;
 #endif
+	}
+
+	// v1.5.0: jump only to a complete, verified App (App Valid Record + vectors + App CRC32).
+	// Any failure keeps the device in Boot mode so the App can be uploaded again.
+	if(appjump_enable == ON)
+	{
+		ret = app_valid_check();
+		if(ret != APP_VALID_OK)
+		{
+			appjump_enable = OFF;
+			if(dev_config->serial_info[0].serial_debug_en)
+			{
+				printf("\r\n >> Application Main: Not valid (reason %d), staying in Boot mode\r\n", ret);
+			}
+		}
 	}
 
 	if(appjump_enable == ON)
@@ -516,7 +542,7 @@ uint8_t check_mac_address(void)
 					mac_str[i] = S_UartGetc();
 				}
 				
-				if(!proc_SEGCP(mac_str, trep))
+				if(!proc_SEGCP(mac_str, trep, sizeof(trep)))
 				{
 					// Save the MAC address to PRIVATE SPACE for MAC address only
 					erase_storage(STORAGE_MAC);

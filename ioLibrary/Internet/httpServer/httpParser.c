@@ -177,7 +177,9 @@ void parse_http_request(
     request->METHOD = METHOD_ERR;
     return;
   }
-  strcpy((char *)request->URI, nexttok);
+  /* v1.5.0: bounded copy */
+  strncpy((char *)request->URI, nexttok, MAX_URI_SIZE - 1);
+  request->URI[MAX_URI_SIZE - 1] = 0;
 }
 
 #ifdef _OLD_
@@ -215,7 +217,7 @@ uint8_t * get_http_param_value(
 /**
  @brief	get next parameter value in the request
  */
-uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf)
+uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf, uint16_t param_buf_size)
 {
 
 	uint8_t * name = 0;
@@ -227,14 +229,27 @@ uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf)
 	if(!uri || !param_name) return 0;
 
 	/***************/
-	mid(uri, "Content-Length: ", "\r\n", (char *)tmp_buf);
+	if(!param_buf || param_buf_size < 2) return 0; /* v1.5.0 */
+	mid(uri, "Content-Length: ", "\r\n", (char *)tmp_buf, sizeof(tmp_buf)); /* v1.5.0: bounded */
 	content_len = ATOI(tmp_buf, 10);
 	uri = strstr(uri, "\r\n\r\n");
+	if(!uri) return 0; /* v1.5.0: no header/body separator */
 	uri += 4;
-	uri[content_len] = 0;
+	if(content_len < strlen(uri)) uri[content_len] = 0; /* v1.5.0: Content-Length cannot move the terminator past the body */
 	/***************/
 
-	if((name = (uint8_t *)strstr(uri, param_name)))
+	/* v1.5.x RC2: the name must be a whole parameter name: at the start of the body or
+	   after '&', and followed by '='. A plain strstr() also found "ip" inside "rip=" and
+	   inside a value such as "devname=ship1". */
+	if(param_name[0] == 0) return 0;
+	name = (uint8_t *)uri;
+	while((name = (uint8_t *)strstr((char *)name, param_name)))
+	{
+		if((name == (uint8_t *)uri || name[-1] == '&') && name[strlen(param_name)] == '=') break;
+		name++;
+	}
+
+	if(name)
 	{
 		name += strlen(param_name) + 1;
 		pos2 = (uint8_t*)strstr((char*)name, "&");
@@ -244,6 +259,7 @@ uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf)
 		}
 		len = pos2 - name;
 
+		if(len >= param_buf_size) return 0; /* v1.5.0: value does not fit param_buf */
 		if(len)
 		{
 			ret[len] = 0;
@@ -326,6 +342,7 @@ void inet_addr_(uint8_t * addr, uint8_t *ip)
 	for(i = 0; i < 4 ; i++)
 	{
 		nexttok = (uint8_t *)strtok((char *)nexttok, ".");
+		if(!nexttok) break; /* v1.5.0: fewer than 4 octets */
 		if(nexttok[0] == '0' && nexttok[1] == 'x') num = ATOI(nexttok+2,0x10);
 		else num = ATOI(nexttok,10);
 		ip[i] = num;
@@ -359,17 +376,22 @@ uint16_t ATOI(
  * @param sub The string between s1 and s2
  * @return The length value atfer working
  */
-void mid(char* src, char* s1, char* s2, char* sub)
+void mid(char* src, char* s1, char* s2, char* sub, uint16_t sub_size)
 {
 	char* sub1;
 	char* sub2;
 	uint16_t n;
 
+	if(!sub || sub_size == 0) return;
+	sub[0] = 0;
 	sub1=strstr((char*)src,(char*)s1);
+	if(!sub1) return; /* v1.5.0: s1 not found */
 	sub1+=strlen((char*)s1);
 	sub2=strstr((char*)sub1,(char*)s2);
+	if(!sub2) return; /* v1.5.0: s2 not found */
 
 	n=sub2-sub1;
+	if(n >= sub_size) n = sub_size - 1; /* v1.5.0: bounded */
 	strncpy((char*)sub,(char*)sub1,n);
 	sub[n]='\0';
 }

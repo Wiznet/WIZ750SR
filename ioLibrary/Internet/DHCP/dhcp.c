@@ -63,6 +63,7 @@
 //*****************************************************************************
 
 #include "dhcp.h"
+#include "segcp_safe.h"
 
 /* If you want to display debug & procssing message, Define _DHCP_DEBUG_ in dhcp.h */
 
@@ -198,6 +199,9 @@ typedef struct {
 	uint8_t  file[128];     ///< No use
 	uint8_t  OPT[OPT_SIZE]; ///< Option
 } RIP_MSG;
+
+/* v1.5.x RC3: the build stops here if DHCP_MSG_BUF_SIZE (dhcp.h) is not the size of one message. */
+typedef char dhcp_msg_buf_size_check[(sizeof(RIP_MSG) == DHCP_MSG_BUF_SIZE) ? 1 : -1];
 
 
 
@@ -607,14 +611,34 @@ int8_t parseDHCPMSG(void)
 	uint8_t type;
 	uint8_t opt_len;
    
-   if((len = getSn_RX_RSR(DHCP_SOCKET)) > 0)
-   {
-   	len = recvfrom(DHCP_SOCKET, (uint8_t *)pDHCPMSG, len, svr_addr, &svr_port);
-   #ifdef _DHCP_DEBUG_DEEP_   
-      printf("DHCP message : %d.%d.%d.%d(%d) %d received. \r\n",svr_addr[0],svr_addr[1],svr_addr[2], svr_addr[3],svr_port, len);
-   #endif   
-   }
-   else return 0;
+    if(getSn_RX_RSR(DHCP_SOCKET) == 0) return 0;
+    len = segcp_recv_udp_raw(DHCP_SOCKET, (uint8_t *)pDHCPMSG, sizeof(RIP_MSG), svr_addr, &svr_port);
+    if(len < 240 || svr_port != DHCP_SERVER_PORT) return 0;
+
+    /* Validate every option before changing lease state. */
+    p = (uint8_t *)pDHCPMSG + 240;
+    e = (uint8_t *)pDHCPMSG + len;
+    while(p < e)
+    {
+        uint8_t code = *p++;
+        uint8_t count;
+        if(code == endOption) break;
+        if(code == padOption) continue;
+        if(p == e) return 0;
+        count = *p++;
+        if((size_t)(e - p) < count) return 0;
+        switch(code)
+        {
+            case dhcpMessageType: if(count != 1) return 0; break;
+            case subnetMask:
+            case dhcpIPaddrLeaseTime:
+            case dhcpServerIdentifier: if(count != 4) return 0; break;
+            case routersOnSubnet:
+            case dns: if(count < 4 || (count % 4) != 0) return 0; break;
+            default: break;
+        }
+        p += count;
+    }
 	if (svr_port == DHCP_SERVER_PORT) {
       // compare mac address
 		if ( (pDHCPMSG->chaddr[0] != DHCP_CHADDR[0]) || (pDHCPMSG->chaddr[1] != DHCP_CHADDR[1]) ||

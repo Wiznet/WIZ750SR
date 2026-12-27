@@ -15,6 +15,7 @@
 
 #include "seg.h"
 #include "segcp.h"
+#include "segcp_safe.h"
 #include "util.h"
 #include "uartHandler.h"
 #include "gpioHandler.h"
@@ -215,78 +216,18 @@ void do_segcp(void)
 }
 
 
-uint8_t parse_SEGCP(uint8_t * pmsg, uint8_t * param)
+/* v1.5.0: bounded parser. msg_len = valid bytes in pmsg, param_size = size of param[] */
+uint8_t parse_SEGCP(const uint8_t * pmsg, size_t msg_len, uint8_t * param, size_t param_size)
 {
-    uint8_t** pcmd;
-    uint8_t cmdnum = 0;
-    uint8_t i;
-    
-    *param = 0;
+    uint8_t cmdnum = SEGCP_UNKNOWN;
 
-    for(pcmd = tbSEGCPCMD; *pcmd != 0; pcmd++)
-    {
-        if(!strncmp((char *)pmsg, *pcmd, strlen(*pcmd))) break;
-    }
-
-    if(*pcmd == 0) 
-    {
-#ifdef _SEGCP_DEBUG_   
-        printf("SEGCP[UNKNOWN]:%s\r\n", pmsg);
-#endif
+    if(segcp_parse(pmsg, msg_len, (uint8_t * const *)tbSEGCPCMD, &cmdnum, param, param_size) != SEGCP_PARSE_OK)
         return SEGCP_UNKNOWN;
-    }
-    
-    cmdnum = (uint8_t)(pcmd - tbSEGCPCMD);
-    
-    if(cmdnum == (uint8_t)SEGCP_MA) 
-    {
-        if((pmsg[8] == '\r') && (pmsg[9] == '\n'))
-        {
-            memcpy(param, (uint8_t*)&pmsg[2], 6);
-        }
-        else
-        {
-            return SEGCP_UNKNOWN;
-        }
-    }
-    else if(cmdnum == (uint8_t)SEGCP_PW)
-    {
-        for(i = 0; pmsg[2+i] != '\r'; i++)
-        {
-            param[i] = pmsg[2+i];
-        }
-        
-        if(pmsg[2+i+1] == '\n')
-        {
-            param[i] = 0; param[i+1] = 0;
-        }
-        else
-        {
-            return SEGCP_UNKNOWN;
-        }
-    }
-    else
-    {
-        strcpy(param, (uint8_t*)&pmsg[2]);
-    }
 
-#ifdef _SEGCP_DEBUG_
-    printf("SEGCP[%d:%s:", cmdnum, *pcmd);
-    if(cmdnum == SEGCP_MA)
-    {
-        for(i = 0; i < 6; i++) printf("%.2x", param[i]);
-    }
-    else
-    {
-        printf("%s",param);
-    }
-    printf("]\r\n");
-#endif
-    
     return cmdnum;
 }
 
-uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
+uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep, uint16_t rep_size)
 {
     DevConfig *dev_config = get_DevConfig_pointer();
     
@@ -305,28 +246,43 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
     uint8_t  tmp_byte = 0;
     uint16_t tmp_int = 0;
     uint32_t tmp_long = 0;
+    uint32_t parsed_number;
     
     uint8_t tmp_ip[4];
     
     uint8_t param[SEGCP_PARAM_MAX*2];
-    
+    uint8_t parse_ret;
+
 #ifdef _SEGCP_DEBUG_
     printf("SEGCP_REQ : %s\r\n",segcp_req);
 #endif
-    memset(trep, 0, sizeof(trep));
+    if(rep_size == 0) return SEGCP_RET_ERR_NOTAVAIL;
+    *trep = 0;
     treq = strtok(segcp_req, SEGCP_DELIMETER);
-    
+
     while(treq)
     {
-#ifdef _SEGCP_DEBUG_   
+#ifdef _SEGCP_DEBUG_
         printf("SEGCP_REQ_TOK : %s\r\n",treq);
 #endif
-        if((cmdnum = parse_SEGCP(treq, param)) != SEGCP_UNKNOWN)
+        cmdnum = SEGCP_UNKNOWN;
+        parse_ret = segcp_parse(treq, strlen((const char *)treq), (uint8_t * const *)tbSEGCPCMD, &cmdnum, param, sizeof(param));
+        if(parse_ret == SEGCP_PARSE_TOOLONG)
+        {
+            ret |= SEGCP_RET_ERR_INVALIDPARAM; // v1.5.0: parameter longer than param[]
+        }
+        else if(parse_ret == SEGCP_PARSE_OK)
         {
             param_len = strlen((const char *)param);
-            
+
             if(*param == 0)
             {
+                // v1.5.0: stop before the reply buffer overflows
+                if((uint16_t)(trep - (char *)segcp_rep) + SEGCP_REP_ITEM_MAX > rep_size)
+                {
+                    ret |= SEGCP_RET_ERR_NOTAVAIL;
+                    break;
+                }
                 memcpy(trep, tbSEGCPCMD[cmdnum], SEGCP_CMD_MAX);
                 trep+=SEGCP_CMD_MAX;
                 
@@ -508,12 +464,14 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         sprintf(trep, "%d", get_connection_status_io(STATUS_TCPCONNECT_PIN)); // STATUS_TCPCONNECT_PIN (in) == DSR_PIN (in)
                         break;
                     case SEGCP_RX:
+                        if(!SEGCP_CAN_WRITE()) { ret |= SEGCP_RET_ERR_NOPRIVILEGE; break; } // v1.5.0: has side effect
                         uart_rx_flush(SEG_DATA_UART);
                         sprintf(trep, "%s", "FLUSH");
                         //ret |= SEGCP_RET_ERR_NOTAVAIL;
                         break;
                     // Firmware Update via HTTP server (Under Development)
                     case SEGCP_FS: // Firmware update by HTTP Server
+                        if(!SEGCP_CAN_WRITE()) { ret |= SEGCP_RET_ERR_NOPRIVILEGE; break; } // v1.5.0: has side effect
                         dev_config->firmware_update.fwup_flag = SEGCP_ENABLE;
                         dev_config->firmware_update_extend.fwup_server_flag = SEGCP_ENABLE;
                         process_socket_termination(SEG_SOCK);
@@ -556,15 +514,15 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         break;
 ///////////////////////////////////////////////////////////////////////////////////////////////
                     case SEGCP_SV:
-                        if(gSEGCPPRIVILEGE & (SEGCP_PRIVILEGE_SET|SEGCP_PRIVILEGE_WRITE)) ret |= SEGCP_RET_SAVE;
+                        if(SEGCP_CAN_WRITE()) ret |= SEGCP_RET_SAVE;
                         else ret |= SEGCP_RET_ERR_NOPRIVILEGE;
                         break;
                     case SEGCP_EX:
-                        if(gSEGCPPRIVILEGE & (SEGCP_PRIVILEGE_SET|SEGCP_PRIVILEGE_WRITE)) ret |= SEGCP_RET_SWITCH;
+                        if(SEGCP_CAN_WRITE()) ret |= SEGCP_RET_SWITCH;
                         else ret |= SEGCP_RET_ERR_NOPRIVILEGE;
                         break;
                     case SEGCP_RT:
-                        if(gSEGCPPRIVILEGE & (SEGCP_PRIVILEGE_SET|SEGCP_PRIVILEGE_WRITE)) ret |= SEGCP_RET_REBOOT;
+                        if(SEGCP_CAN_WRITE()) ret |= SEGCP_RET_REBOOT;
                         else ret |= SEGCP_RET_ERR_NOPRIVILEGE;
                         break;
                     case SEGCP_UN:
@@ -581,7 +539,7 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                     case SEGCP_ST: sprintf(trep, "%s", strDEVSTATUS[dev_config->network_info[0].state]);
                         break;
                     case SEGCP_FR: 
-                        if(gSEGCPPRIVILEGE & (SEGCP_PRIVILEGE_SET|SEGCP_PRIVILEGE_WRITE)) 
+                        if(SEGCP_CAN_WRITE()) 
                         {
                             // #20161110 Hidden option, Local port number [1] + FR cmd => K! (EEPROM Erase)
                             if(dev_config->network_info[0].local_port == 1)
@@ -602,13 +560,14 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         sprintf(trep,"%d",dev_config->options.serial_command_echo);
                         break;
                     case SEGCP_K1:
-                        ret |= SEGCP_RET_ERASE_EEPROM | SEGCP_RET_REBOOT;
+                        if(SEGCP_CAN_WRITE()) ret |= SEGCP_RET_ERASE_EEPROM | SEGCP_RET_REBOOT; // v1.5.0: was unchecked
+                        else ret |= SEGCP_RET_ERR_NOPRIVILEGE;
                         break;
                     case SEGCP_UE: // User echo, not used.
                         sprintf(trep, "%d", 0);
                         break;
                     case SEGCP_AB: // Added command to enter AppBoot mode: AB
-                        if(gSEGCPPRIVILEGE & (SEGCP_PRIVILEGE_SET|SEGCP_PRIVILEGE_WRITE)) {
+                        if(SEGCP_CAN_WRITE()) {
                             dev_config->network_info[0].state = ST_BOOT;
                             ret |= SEGCP_RET_SAVE | SEGCP_RET_REBOOT;
                         }
@@ -638,7 +597,7 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                     trep += strlen(trep);
                 }
             }
-            else if(gSEGCPPRIVILEGE & (SEGCP_PRIVILEGE_SET|SEGCP_PRIVILEGE_WRITE))
+            else if(SEGCP_CAN_WRITE())
             {
                 switch((teSEGCPCMDNUM)cmdnum)
                 {
@@ -695,17 +654,20 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         else dev_config->network_info[0].keepalive_en = tmp_byte;
                         break;
                     case SEGCP_KI:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].keepalive_wait_time = (uint16_t) tmp_long;
                         break;
                     case SEGCP_KE:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].keepalive_retry_time = (uint16_t) tmp_long;
                         break;
                     case SEGCP_RI:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].reconnection = (uint16_t) tmp_long;
                         break;
@@ -813,12 +775,14 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         }
                         break;
                     case SEGCP_LP:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].local_port = (uint16_t)tmp_long;
                         break;
                     case SEGCP_RP:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].remote_port = (uint16_t)tmp_long;
                         break;
@@ -831,16 +795,21 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                             dev_config->network_info[0].remote_ip[2] = tmp_ip[2];
                             dev_config->network_info[0].remote_ip[3] = tmp_ip[3];
                         }
+                        else if(param_len > sizeof(dev_config->options.dns_domain_name) - 1) // v1.5.0: max 48 chars
+                        {
+                            ret |= SEGCP_RET_ERR_INVALIDPARAM; // dns_use and domain name are left unchanged
+                        }
                         else
                         {
                             dev_config->options.dns_use = SEGCP_ENABLE;
                             if(param[0] == SEGCP_NULL) dev_config->options.dns_domain_name[0] = 0;
-                            else strcpy(dev_config->options.dns_domain_name, param);
+                            else memcpy(dev_config->options.dns_domain_name, param, param_len + 1);
                         }
                         
                         break;
                     case SEGCP_BR:
-                        tmp_int = atoi(param);
+                        if(!parse_u32(param, 0xFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_int = parsed_number;
                         if(param_len > 2 || tmp_int > baud_460800) ret |= SEGCP_RET_ERR_INVALIDPARAM; // ## 20180208 Added by Eric, Supports baudrate up to 460.8kbps 
                         else dev_config->serial_info[0].baud_rate = (uint8_t)tmp_int;
                         break;
@@ -885,17 +854,20 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         }
                         break;
                     case SEGCP_IT:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].inactivity = (uint16_t)tmp_long;
                         break;
                     case SEGCP_PT:
-                        tmp_long = atol(param);
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > 0xFFFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].packing_time = (uint16_t)tmp_long;
                         break;
                     case SEGCP_PS:
-                        tmp_int = atoi(param);
+                        if(!parse_u32(param, 0xFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_int = parsed_number;
                         if(param_len > 3 || tmp_int > 0xFF) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->network_info[0].packing_size = (uint8_t)tmp_int;
                         break;
@@ -950,11 +922,13 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         }
                         break;
                     case SEGCP_FW:
-                        tmp_long = atol(param);
+                        if((uint16_t)(trep - (char *)segcp_rep) + SEGCP_REP_ITEM_MAX > rep_size) { ret |= SEGCP_RET_ERR_NOTAVAIL; break; } // v1.5.0
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
 #ifdef __USE_APPBACKUP_AREA__
                         if(tmp_long > (((uint32_t)DEVICE_FWUP_SIZE) & 0x0FFFF)) // 64KByte
 #else
-                        if(tmp_long > (((uint32_t)DEVICE_FWUP_SIZE) & 0x19000)) // 100KByte
+                        if(tmp_long > ((uint32_t)DEVICE_FWUP_SIZE)) // v1.5.0: 0x18F00 (App Valid Record sector reserved); was '& 0x19000'
 #endif
                         {
                             dev_config->firmware_update.fwup_size = 0;
@@ -1005,7 +979,8 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                     case SEGCP_CC:
                     case SEGCP_CD:
                         io_num = (teSEGCPCMDNUM)cmdnum - SEGCP_CA;
-                        tmp_int = atoi(param);
+                        if(!parse_u32(param, 0xFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_int = parsed_number;
                         
                         io_type = (uint8_t)(tmp_int >> 1);
                         io_dir = (uint8_t)(tmp_int & 0x01);
@@ -1034,7 +1009,15 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
 // Status Pins
                     // SET status pin mode selector
                     case SEGCP_SC:
-                        str_to_hex(param, &tmp_byte);
+                        /* v1.5.x RC2: check the length and the characters before converting.
+                           str_to_hex() writes one byte per two characters (up to 8) and
+                           tmp_byte is a single byte; with an odd length it wrote nothing
+                           and the value left by an earlier command was used. */
+                        if(param_len != 2 || !is_hexstr(param) || !str_to_hex(param, &tmp_byte))
+                        {
+                            ret |= SEGCP_RET_ERR_INVALIDPARAM;
+                            break;
+                        }
                         
                         tmp_int = (tmp_byte & 0xF0) >> 4; // [0] PHY link / [1] DTR
                         tmp_byte = (tmp_byte & 0x0F); // [0] TCP connection / [1] DSR
@@ -1077,7 +1060,8 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         break;
                     
                     case SEGCP_FP: // Firmware update HTTP Server Port
-                        tmp_int = atoi(param);
+                        if(!parse_u32(param, 0xFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_int = parsed_number;
                         if(tmp_int > 0xffff) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->firmware_update_extend.fwup_server_port = tmp_int;
                         break;
@@ -1108,13 +1092,22 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
                         break;
                     
                     case SEGCP_TR: // TCP Retransmission retry count
-                        tmp_int = atoi(param);
+                        if(!parse_u32(param, 0xFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_int = parsed_number;
                         if((param_len > 3) || (tmp_int < 1) || (tmp_int > 0xFF)) ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         else dev_config->options.tcp_rcr_val = (uint8_t)tmp_int;
                         break;
                     
                     case SEGCP_BU:
-                        tmp_long = atol(param);
+#ifndef __USE_SEGCP_BOOT_UPDATE__
+                        // v1.5.0: network Boot update (BU) is disabled.
+                        // It erases the Boot area before the new image arrives and does not verify it.
+                        // Boot is replaced by ISP only. Define __USE_SEGCP_BOOT_UPDATE__ to restore.
+                        ret |= SEGCP_RET_ERR_NOTAVAIL;
+                        break;
+#else
+                        if(!parse_u32(param, 0xFFFFFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_long = parsed_number;
                         if(tmp_long > DEVICE_BOOT_SIZE) // AppBoot Size, 28KByte
                         {
                             dev_config->firmware_update.fwup_size = 0;
@@ -1137,9 +1130,11 @@ uint16_t proc_SEGCP(uint8_t* segcp_req, uint8_t* segcp_rep)
 #endif
                         }
                         break;
+#endif // __USE_SEGCP_BOOT_UPDATE__
 
                     case SEGCP_MB:
-                        tmp_int = atoi(param);
+                        if(!parse_u32(param, 0xFFFFUL, &parsed_number)) { ret |= SEGCP_RET_ERR_INVALIDPARAM; break; }
+                        tmp_int = parsed_number;
                         if (param_len > 2 || tmp_int > MODBUS_ASCII) {
                             ret |= SEGCP_RET_ERR_INVALIDPARAM;
                         } else {
@@ -1221,13 +1216,14 @@ uint16_t proc_SEGCP_udp(uint8_t* segcp_req, uint8_t* segcp_rep)
     switch(getSn_SR(SEGCP_UDP_SOCK))
     {
         case SOCK_UDP:
-            if((len = getSn_RX_RSR(SEGCP_UDP_SOCK)) > 0)
+            if(getSn_RX_RSR(SEGCP_UDP_SOCK) > 0)
             {
                 treq = segcp_req;
                 trep = segcp_rep;
-                len = recvfrom(SEGCP_UDP_SOCK, treq, len, destip, &destport);
-                treq[len-1] = 0;
-                if(SEGCP_MA == parse_SEGCP(treq, tpar))
+                // v1.5.0: bounded receive. 0-byte, error and oversized datagrams are dropped.
+                len = segcp_recv_udp(SEGCP_UDP_SOCK, treq, CONFIG_BUF_SIZE, destip, &destport);
+                if(len == 0) break;
+                if(SEGCP_MA == parse_SEGCP(treq, len, tpar, sizeof(tpar)))
                 {
                     if(!memcmp(tpar,"\xFF\xFF\xFF\xFF\xFF\xFF", 6)) gSEGCPPRIVILEGE |= (SEGCP_PRIVILEGE_SET | SEGCP_PRIVILEGE_READ);
                     else if(!memcmp(tpar, dev_config->network_info_common.mac, sizeof(dev_config->network_info_common.mac))) gSEGCPPRIVILEGE |= (SEGCP_PRIVILEGE_SET | SEGCP_PRIVILEGE_WRITE);
@@ -1242,15 +1238,15 @@ uint16_t proc_SEGCP_udp(uint8_t* segcp_req, uint8_t* segcp_rep)
                         treq += 10;
                         trep += 10;
                         
-                        if(SEGCP_PW == parse_SEGCP(treq, tpar))
+                        if(SEGCP_PW == parse_SEGCP(treq, len - 10, tpar, sizeof(tpar)))
                         {
                             if((tpar[0] == SEGCP_NULL && dev_config->options.pw_search[0] == 0) || !strcmp(tpar, dev_config->options.pw_search))
                             {
                                 memcpy(trep,treq, strlen(tpar)+4);  // "PWxxxx\r\n"
                                 treq += (strlen(tpar) + 4);
                                 trep += (strlen(tpar) + 4);
-                                ret = proc_SEGCP(treq,trep);
-                                
+                                ret = proc_SEGCP(treq, trep, (uint16_t)(CONFIG_BUF_SIZE - (trep - segcp_rep)));
+
                                 sendto(SEGCP_UDP_SOCK, segcp_rep, 14+strlen(tpar)+strlen(trep), "\xFF\xFF\xFF\xFF", destport);
                             }
                         }
@@ -1316,14 +1312,15 @@ uint16_t proc_SEGCP_tcp(uint8_t* segcp_req, uint8_t* segcp_rep)
                 flag_send_configtool_keepalive = SEGCP_DISABLE; // flag clear
             }
 
-            if((len = getSn_RX_RSR(SEGCP_TCP_SOCK)) > 0)
+            if(getSn_RX_RSR(SEGCP_TCP_SOCK) > 0)
             {
                 treq = segcp_req;
                 trep = segcp_rep;
-                len = recv(SEGCP_TCP_SOCK,treq,len);
-                treq[len-1] = 0x00;
+                // v1.5.0: bounded receive. Oversized requests are drained and the connection is closed.
+                len = segcp_recv_tcp(SEGCP_TCP_SOCK, treq, CONFIG_BUF_SIZE);
+                if(len == 0) break;
 
-                if(SEGCP_MA == parse_SEGCP(treq,tpar))
+                if(SEGCP_MA == parse_SEGCP(treq, len, tpar, sizeof(tpar)))
                 {
                     if(!memcmp(tpar, "\xFF\xFF\xFF\xFF\xFF\xFF", 6)) gSEGCPPRIVILEGE |= (SEGCP_PRIVILEGE_SET | SEGCP_PRIVILEGE_READ);
                     else if(!memcmp(tpar, dev_config->network_info_common.mac, sizeof(dev_config->network_info_common.mac))) gSEGCPPRIVILEGE |= (SEGCP_PRIVILEGE_SET | SEGCP_PRIVILEGE_WRITE);
@@ -1338,14 +1335,14 @@ uint16_t proc_SEGCP_tcp(uint8_t* segcp_req, uint8_t* segcp_rep)
                         treq += 10;
                         trep += 10;
                         
-                        if(SEGCP_PW == parse_SEGCP(treq,tpar))
+                        if(SEGCP_PW == parse_SEGCP(treq, len - 10, tpar, sizeof(tpar)))
                         {
                             if((tpar[0] == SEGCP_NULL && dev_config->options.pw_search[0] == 0) || !strcmp(tpar, dev_config->options.pw_search))
                             {
                                 memcpy(trep,treq, strlen(tpar)+4);  // "PWxxxx\r\n"
                                 treq += (strlen(tpar) + 4);
                                 trep += (strlen(tpar) + 4);
-                                ret = proc_SEGCP(treq,trep);
+                                ret = proc_SEGCP(treq, trep, (uint16_t)(CONFIG_BUF_SIZE - (trep - segcp_rep)));
                                 send(SEGCP_TCP_SOCK, segcp_rep, 14+strlen(tpar)+strlen(trep));
                             }
                         }
@@ -1400,7 +1397,7 @@ uint16_t proc_SEGCP_uart(uint8_t * segcp_rep)
         if(len != 0)
         {
             gSEGCPPRIVILEGE = SEGCP_PRIVILEGE_SET | SEGCP_PRIVILEGE_WRITE;
-            ret = proc_SEGCP(segcp_req, segcp_rep);
+            ret = proc_SEGCP(segcp_req, segcp_rep, CONFIG_BUF_SIZE);
             if(segcp_rep[0])
             {
                 if(dev_config->serial_info[0].serial_debug_en)
@@ -1437,13 +1434,29 @@ uint16_t uart_get_commandline(uint8_t uartNum, uint8_t* buf, uint16_t maxSize)
     
     if(len >= 4) // Minimum of command: 4-bytes, e.g., MC\r\n (MC$0d$0a)
     {
+        /*  v1.5.x RC5: take a line only when all of it is in the ring buffer. The loop below
+            reads with uart_getc(), which waits for the next byte with no limit and reloads the
+            watchdog while it waits: four or more bytes without a line feed stopped the main loop
+            (no SEGCP, no web, no reset) until a line feed arrived on the serial port. Now the
+            bytes stay in the buffer and the next pass looks again. maxSize bytes without a line
+            feed are taken as before (the line is cut there).
+        */
+        {
+            uint16_t have = (len < maxSize) ? len : maxSize;
+            for(i = 0; i < have; i++)
+            {
+                if(data_rx_buf[(data_rx_rd + i) % data_rx_sz] == 0x0a) break;
+            }
+            if((i == have) && (have < maxSize)) return 0;
+        }
         for(i = 0; i < maxSize; i++)
         {
             buf[i] = uart_getc(uartNum);
             //if(buf[i] == '\n') break;	// [\n]: end of command
             if(buf[i] == 0x0a) break;	// [0x0a]: end of command (Line feed)
         }
-        buf[i+1] = 0x00; // end of string
+        if(i < maxSize) buf[i+1] = 0x00; // end of string (after LF)
+        else            buf[maxSize] = 0x00; // v1.5.0: no LF within maxSize, stay inside buf[maxSize+1]
         
         if(dev_config->options.serial_command_echo == SEGCP_ENABLE)
         {

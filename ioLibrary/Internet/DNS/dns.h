@@ -72,7 +72,13 @@
  */
 //#define _DNS_DEBUG_
 
-#define	MAX_DNS_BUF_SIZE	256		///< maximum size of DNS buffer. */
+/*
+ * v1.5.x RC2: largest DNS response that is accepted. 512 bytes is the largest UDP
+ * response a server sends to a query without EDNS0 (RFC 1035 4.2.1). A bigger datagram
+ * is read and dropped whole, and a truncated response (TC bit) is refused; a response is
+ * never parsed in part. The buffer given to DNS_init() must hold this many bytes.
+ */
+#define	MAX_DNS_BUF_SIZE	512		///< maximum size of DNS buffer. */
 /*
  * @brief Maxium length of your queried Domain name 
  * @todo SHOULD BE defined it equal as or greater than your Domain name lenght + null character(1)
@@ -80,7 +86,7 @@
  */
 #define  MAX_DOMAIN_NAME   50       // for example "www.google.com"
 
-#define	MAX_DNS_RETRY     2        ///< Requery Count
+#define	MAX_DNS_RETRY     2        ///< Query transmissions per DNS_run(): the first query and its retransmissions
 #define	DNS_WAIT_TIME     3        ///< Wait response time. unit 1s.
 
 #define	IPPORT_DOMAIN     53       ///< DNS server port number

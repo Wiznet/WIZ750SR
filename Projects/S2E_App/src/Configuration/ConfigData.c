@@ -38,6 +38,8 @@ void set_DevConfig_to_factory_value(void)
 	memset(dev_config.module_name, 0x00, 15);
 	memcpy(dev_config.module_name, DEVICE_ID_DEFAULT, sizeof(DEVICE_ID_DEFAULT));
 
+	
+
 	dev_config.fw_ver[0] = MAJOR_VER;
 	dev_config.fw_ver[1] = MINOR_VER;
 	dev_config.fw_ver[2] = MAINTENANCE_VER;
@@ -109,7 +111,7 @@ void set_DevConfig_to_factory_value(void)
 	dev_config.options.dns_server_ip[1] = 8;
 	dev_config.options.dns_server_ip[2] = 8;
 	dev_config.options.dns_server_ip[3] = 8;
-	memset(dev_config.options.dns_domain_name, 0x00, 50);
+	memset(dev_config.options.dns_domain_name, 0x00, sizeof(dev_config.options.dns_domain_name)); // v1.5.0: was 50 for a 49-byte field
 	//memcpy(dev_config.options.dns_domain_name, "www.google.com", 14);
 
     dev_config.options.tcp_rcr_val = 8; // Default RCR(TCP retransmission retry count) value: 8
@@ -149,6 +151,30 @@ void set_DevConfig_to_factory_value(void)
 	dev_config.modbus_enable = MODBUS_NONE;
 }
 
+static void sanitize_stored_config(DevConfig *config)
+{
+    struct __network_info *net = config->network_info;
+    struct __serial_info *serial = config->serial_info;
+    config->module_name[sizeof(config->module_name) - 1] = 0;
+    config->options.pw_search[sizeof(config->options.pw_search) - 1] = 0;
+    config->options.pw_connect[sizeof(config->options.pw_connect) - 1] = 0;
+    config->options.dns_domain_name[sizeof(config->options.dns_domain_name) - 1] = 0;
+    config->firmware_update_extend.fwup_server_domain[FWUP_DOMAIN_SIZE - 1] = 0;
+    config->firmware_update_extend.fwup_server_binpath[FWUP_BINPATH_SIZE - 1] = 0;
+    if(net->working_mode > UDP_MODE) net->working_mode = TCP_SERVER_MODE;
+    if(net->state > ST_UDP) net->state = ST_OPEN;
+    if(net->packing_delimiter_length > sizeof(net->packing_delimiter)) net->packing_delimiter_length = 0;
+    if(net->packing_data_appendix > 2) net->packing_data_appendix = 0;
+    if(serial->baud_rate > baud_460800) serial->baud_rate = baud_115200;
+    if(serial->data_bits > word_len9) serial->data_bits = word_len8;
+    if(serial->parity > parity_even) serial->parity = parity_none;
+    if(serial->stop_bits > stop_bit2) serial->stop_bits = stop_bit1;
+    if(serial->flow_control > flow_reverserts) serial->flow_control = flow_none;
+    if(serial->uart_interface > UART_IF_RS422_485) serial->uart_interface = UART_IF_RS232_TTL;
+    if(config->options.dhcp_use > 1) config->options.dhcp_use = 0;
+    if(config->options.dns_use > 1) config->options.dns_use = 0;
+}
+
 void load_DevConfig_from_storage(void)
 {
 
@@ -162,6 +188,8 @@ void load_DevConfig_from_storage(void)
 		write_storage(STORAGE_CONFIG, 0, &dev_config, sizeof(DevConfig));
 	}
 	
+	sanitize_stored_config(&dev_config);
+
 	dev_config.fw_ver[0] = MAJOR_VER;
 	dev_config.fw_ver[1] = MINOR_VER;
 	dev_config.fw_ver[2] = MAINTENANCE_VER;

@@ -136,7 +136,12 @@ static const char 	ERROR_REQUEST_PAGE[] = "HTTP/1.1 400 OK\r\nContent-Type: text
  */
 
 //#define MAX_URI_SIZE	1461
-#define MAX_URI_SIZE	512
+/* v1.5.0: the request struct (2 + MAX_URI_SIZE) must fit in the HTTP buffer.
+ * WIZ750SR lends the 512-byte SEGCP buffers to the web server (main.c httpServer_init). */
+#ifndef HTTP_BUF_SIZE
+#define HTTP_BUF_SIZE	512
+#endif
+#define MAX_URI_SIZE	(HTTP_BUF_SIZE - 2)
 
 typedef struct _st_http_request
 {
@@ -150,7 +155,7 @@ void unescape_http_url(char * url);								/* convert escape character to ascii 
 void parse_http_request(st_http_request *, uint8_t *);			/* parse request from peer */
 void find_http_uri_type(uint8_t *, uint8_t *);					/* find MIME type of a file */
 void make_http_response_head(char *, char, uint32_t);			/* make response header */
-uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf);	/* get the user-specific parameter value */
+uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf, uint16_t param_buf_size);	/* get the user-specific parameter value */
 uint8_t get_http_uri_name(uint8_t * uri, uint8_t * uri_buf);	/* get the requested URI name */
 #ifdef _OLD_
 uint8_t * get_http_uri_name(uint8_t * uri);
@@ -158,7 +163,7 @@ uint8_t * get_http_uri_name(uint8_t * uri);
 
 // Utility functions
 uint16_t ATOI(uint8_t * str, uint8_t base);
-void mid(char* src, char* s1, char* s2, char* sub);
+void mid(char* src, char* s1, char* s2, char* sub, uint16_t sub_size);
 void inet_addr_(uint8_t * addr, uint8_t * ip);
 
 #endif	/* end of __HTTPPARSER_H__ */

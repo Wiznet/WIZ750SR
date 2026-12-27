@@ -15,6 +15,12 @@ volatile uint8_t mb_state_ascii_finish;
 #define MB_SER_PDU_ADDR_OFF     0       /*!< Offset of slave address in Ser-PDU. */
 #define MB_SER_PDU_PDU_OFF      1       /*!< Offset of Modbus-PDU in Ser-PDU. */
 
+/*  v1.5.x RC2: address + PDU (253) + LRC. A longer serial frame cannot become a
+    Modbus TCP frame (260 bytes), so it is dropped while it is received.
+*/
+#define MB_ASCII_BIN_SIZE_MAX   255
+#define MB_ASCII_CHAR_SIZE_MAX  ( 2 * MB_ASCII_BIN_SIZE_MAX )
+
 typedef enum {
     STATE_RX_IDLE,              /*!< Receiver is in idle state. */
     STATE_RX_RCV,               /*!< Frame is beeing received. */
@@ -71,18 +77,34 @@ uint8_t prvucMBLRC(uint8_t * pucFrame, uint16_t usLen) {
 }
 
 static bool mbASCIIPackage(uint8_t * pucRcvAddress, uint8_t ** pucFrame, uint16_t * pusLength) {
+    /*  v1.5.x RC2: convert in place in the serial receive buffer (ucASCIIBuf, inside
+        g_send_buf), as the RTU path does. The bytes used to be written through
+        pucASCIIBufferCur, which points into the 263-byte Modbus TCP buffer at the
+        place where the last TCP request ended (and nowhere before the first
+        request), without a length check.
+    */
+    uint8_t *frame = (uint8_t *) ucASCIIBuf;
+    uint16_t chars = usASCIIBufferPos;
+    uint16_t length = (uint16_t)(chars / 2);
     uint16_t count;
-    for (count = 0; count < usASCIIBufferPos; count++) {
-        if (count % 2) {
-            pucASCIIBufferCur[(uint16_t)(count / 2)] |= prvucMBCHAR2BIN(ucASCIIBuf[count]);
-        } else {
-            pucASCIIBufferCur[count / 2] = (uint8_t)(prvucMBCHAR2BIN(ucASCIIBuf[count]) << 4);
-        }
+    uint8_t high, low;
+
+    if ((chars & 1) || (length < MB_SER_PDU_SIZE_MIN) || (length > MB_ASCII_BIN_SIZE_MAX)) {
+        return false;
     }
-    if (prvucMBLRC((uint8_t *) pucASCIIBufferCur, usASCIIBufferPos / 2) == 0) {
-        *pucRcvAddress = pucASCIIBufferCur[MB_SER_PDU_ADDR_OFF];
-        *pusLength = (uint16_t)(usASCIIBufferPos / 2 - MB_SER_PDU_PDU_OFF - MB_SER_PDU_SIZE_LRC);
-        *pucFrame = (uint8_t *) & pucASCIIBufferCur[MB_SER_PDU_PDU_OFF];
+    for (count = 0; count < length; count++) {
+        high = prvucMBCHAR2BIN(frame[2 * count]);
+        low = prvucMBCHAR2BIN(frame[2 * count + 1]);
+        if ((high > 0x0F) || (low > 0x0F)) {
+            return false;
+        }
+        /* The write index never passes the read index. */
+        frame[count] = (uint8_t)((high << 4) | low);
+    }
+    if (prvucMBLRC(frame, length) == 0) {
+        *pucRcvAddress = frame[MB_SER_PDU_ADDR_OFF];
+        *pusLength = (uint16_t)(length - MB_SER_PDU_PDU_OFF - MB_SER_PDU_SIZE_LRC);
+        *pucFrame = &frame[MB_SER_PDU_PDU_OFF];
 
         return true;
     }
@@ -135,12 +157,15 @@ void ASCII_Uart_RX(void) {
             }
             break;
         case STATE_RX_RCV:
-            if (usASCIIBufferPos < MB_SER_PDU_SIZE_MAX) {
-                if (ucByte == MB_ASCII_DEFAULT_CR) {
-                    eRcvState = STATE_RX_END;
-                } else {
-                    ucASCIIBuf[usASCIIBufferPos++] = ucByte;
-                }
+            /*  v1.5.x RC2: a start character always begins a new frame, and the
+                frame is limited to what a Modbus TCP frame can carry.
+            */
+            if (ucByte == MB_ASCII_START) {
+                usASCIIBufferPos = 0;
+            } else if (ucByte == MB_ASCII_DEFAULT_CR) {
+                eRcvState = STATE_RX_END;
+            } else if (usASCIIBufferPos < MB_ASCII_CHAR_SIZE_MAX) {
+                ucASCIIBuf[usASCIIBufferPos++] = ucByte;
             } else {
                 eRcvState = STATE_RX_ERROR;
             }
@@ -150,9 +175,17 @@ void ASCII_Uart_RX(void) {
                 mb_state_ascii_finish = true;
                 eRcvState = STATE_RX_IDLE;
                 return;
+            } else if (ucByte == MB_ASCII_START) {
+                usASCIIBufferPos = 0;
+                eRcvState = STATE_RX_RCV;
             }
             break;
         case STATE_RX_ERROR:
+            /* v1.5.x RC2: leave the error state at the next frame start (it was never left). */
+            if (ucByte == MB_ASCII_START) {
+                usASCIIBufferPos = 0;
+                eRcvState = STATE_RX_RCV;
+            }
             break;
         default:
             break;

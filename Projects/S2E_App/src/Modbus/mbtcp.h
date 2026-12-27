@@ -10,6 +10,7 @@ extern uint8_t mbTCPtid2;
 extern volatile uint8_t *pucRTUBufferCur;
 extern volatile uint16_t usRTUBufferPos;
 
+void mbTCPReset(void);
 bool MBtcp2rtuFrame(uint8_t sock);
 
 #endif

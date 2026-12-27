@@ -67,6 +67,7 @@
 
 #include "socket.h"
 #include "dns.h"
+#include "segcp_safe.h"
 
 #ifdef _DNS_DEBUG_
    #include <stdio.h>
@@ -162,255 +163,75 @@ uint8_t * put16(uint8_t * s, uint16_t i)
  *               len        - is the MAX. size of buffer.
  * Returns     : the length of compressed message
  */
-int parse_name(uint8_t * msg, uint8_t * compressed, char * buf, int16_t len)
+static uint8_t dns_skip_name(const uint8_t *msg, uint16_t length, uint16_t *offset)
 {
-	uint16_t slen;		/* Length of current segment */
-	uint8_t * cp;
-	int clen = 0;		/* Total length of compressed name */
-	int indirect = 0;	/* Set if indirection encountered */
-	int nseg = 0;		/* Total number of segments in name */
-
-	cp = compressed;
-
-	for (;;)
-	{
-		slen = *cp++;	/* Length of this segment */
-
-		if (!indirect) clen++;
-
-		if ((slen & 0xc0) == 0xc0)
-		{
-			if (!indirect)
-				clen++;
-			indirect = 1;
-			/* Follow indirection */
-			cp = &msg[((slen & 0x3f)<<8) + *cp];
-			slen = *cp++;
-		}
-
-		if (slen == 0)	/* zero length == all done */
-			break;
-
-		len -= slen + 1;
-
-		if (len < 0) return -1;
-
-		if (!indirect) clen += slen;
-
-		while (slen-- != 0) *buf++ = (char)*cp++;
-		*buf++ = '.';
-		nseg++;
-	}
-
-	if (nseg == 0)
-	{
-		/* Root name; represent as single dot */
-		*buf++ = '.';
-		len--;
-	}
-
-	*buf++ = '\0';
-	len--;
-
-	return clen;	/* Length of compressed message */
+    uint16_t pos = *offset, next = 0, expanded = 0, budget = length;
+    uint8_t label;
+    while(budget-- > 0)
+    {
+        if(pos >= length) return 0;
+        label = msg[pos++];
+        if((label & 0xC0) == 0xC0)
+        {
+            uint16_t target;
+            if(pos >= length) return 0;
+            target = (uint16_t)(((label & 0x3F) << 8) | msg[pos++]);
+            if(target >= pos - 2) return 0;
+            if(next == 0) next = pos;
+            pos = target;
+            continue;
+        }
+        if(label > 63 || label > length - pos) return 0;
+        if(label == 0)
+        {
+            *offset = next != 0 ? next : pos;
+            return 1;
+        }
+        expanded += label + 1;
+        if(expanded > 255) return 0;
+        pos += label;
+    }
+    return 0;
 }
 
-/*
- *              PARSE QUESTION SECTION
- *
- * Description : This function parses the qeustion record of the reply message.
- * Arguments   : msg - is a pointer to the reply message
- *               cp  - is a pointer to the qeustion record.
- * Returns     : a pointer the to next record.
- */
-uint8_t * dns_question(uint8_t * msg, uint8_t * cp)
+static int8_t parseDNSMSG(struct dhdr *header, uint8_t *msg, uint16_t length, uint8_t *ip)
 {
-	int len;
-	char name[MAXCNAME];
-
-	len = parse_name(msg, cp, name, MAXCNAME);
-
-
-	if (len == -1) return 0;
-
-	cp += len;
-	cp += 2;		/* type */
-	cp += 2;		/* class */
-
-	return cp;
+    uint16_t pos = 12, i, count, data_len;
+    uint8_t found = 0, address[4];
+    uint32_t record;
+    if(length < 12) return 0;
+    if(get16(msg) != DNS_MSGID || (get16(msg + 2) & 0xFA0F) != 0x8000) return 0;
+    memset(header, 0, sizeof(*header));
+    header->qdcount = get16(msg + 4);
+    header->ancount = get16(msg + 6);
+    header->nscount = get16(msg + 8);
+    header->arcount = get16(msg + 10);
+    for(i = 0; i < header->qdcount; i++)
+    {
+        if(!dns_skip_name(msg, length, &pos) || length - pos < 4) return 0;
+        pos += 4;
+    }
+    count = header->ancount;
+    for(record = 0; record < (uint32_t)count + header->nscount + header->arcount; record++)
+    {
+        uint16_t type, class_id;
+        if(!dns_skip_name(msg, length, &pos) || length - pos < 10) return 0;
+        type = get16(msg + pos);
+        class_id = get16(msg + pos + 2);
+        data_len = get16(msg + pos + 8);
+        pos += 10;
+        if(data_len > length - pos) return 0;
+        if(record < count && type == TYPE_A && class_id == CLASS_IN)
+        {
+            if(data_len != 4) return 0;
+            memcpy(address, msg + pos, sizeof(address));
+            found = 1;
+        }
+        pos += data_len;
+    }
+    if(found) memcpy(ip, address, sizeof(address));
+    return found;
 }
-
-
-/*
- *              PARSE ANSER SECTION
- *
- * Description : This function parses the answer record of the reply message.
- * Arguments   : msg - is a pointer to the reply message
- *               cp  - is a pointer to the answer record.
- * Returns     : a pointer the to next record.
- */
-uint8_t * dns_answer(uint8_t * msg, uint8_t * cp, uint8_t * ip_from_dns)
-{
-	int len, type;
-	char name[MAXCNAME];
-
-	len = parse_name(msg, cp, name, MAXCNAME);
-
-	if (len == -1) return 0;
-
-	cp += len;
-	type = get16(cp);
-	cp += 2;		/* type */
-	cp += 2;		/* class */
-	cp += 4;		/* ttl */
-	cp += 2;		/* len */
-
-
-	switch (type)
-	{
-	case TYPE_A:
-		/* Just read the address directly into the structure */
-		ip_from_dns[0] = *cp++;
-		ip_from_dns[1] = *cp++;
-		ip_from_dns[2] = *cp++;
-		ip_from_dns[3] = *cp++;
-		break;
-	case TYPE_CNAME:
-	case TYPE_MB:
-	case TYPE_MG:
-	case TYPE_MR:
-	case TYPE_NS:
-	case TYPE_PTR:
-		/* These types all consist of a single domain name */
-		/* convert it to ascii format */
-		len = parse_name(msg, cp, name, MAXCNAME);
-		if (len == -1) return 0;
-
-		cp += len;
-		break;
-	case TYPE_HINFO:
-		len = *cp++;
-		cp += len;
-
-		len = *cp++;
-		cp += len;
-		break;
-	case TYPE_MX:
-		cp += 2;
-		/* Get domain name of exchanger */
-		len = parse_name(msg, cp, name, MAXCNAME);
-		if (len == -1) return 0;
-
-		cp += len;
-		break;
-	case TYPE_SOA:
-		/* Get domain name of name server */
-		len = parse_name(msg, cp, name, MAXCNAME);
-		if (len == -1) return 0;
-
-		cp += len;
-
-		/* Get domain name of responsible person */
-		len = parse_name(msg, cp, name, MAXCNAME);
-		if (len == -1) return 0;
-
-		cp += len;
-
-		cp += 4;
-		cp += 4;
-		cp += 4;
-		cp += 4;
-		cp += 4;
-		break;
-	case TYPE_TXT:
-		/* Just stash */
-		break;
-	default:
-		/* Ignore */
-		break;
-	}
-
-	return cp;
-}
-
-/*
- *              PARSE THE DNS REPLY
- *
- * Description : This function parses the reply message from DNS server.
- * Arguments   : dhdr - is a pointer to the header for DNS message
- *               buf  - is a pointer to the reply message.
- *               len  - is the size of reply message.
- * Returns     : -1 - Domain name lenght is too big 
- *                0 - Fail (Timout or parse error)
- *                1 - Success, 
- */
-int8_t parseDNSMSG(struct dhdr * pdhdr, uint8_t * pbuf, uint8_t * ip_from_dns)
-{
-	uint16_t tmp;
-	uint16_t i;
-	uint8_t * msg;
-	uint8_t * cp;
-
-	msg = pbuf;
-	memset(pdhdr, 0, sizeof(*pdhdr));
-
-	pdhdr->id = get16(&msg[0]);
-	tmp = get16(&msg[2]);
-	if (tmp & 0x8000) pdhdr->qr = 1;
-
-	pdhdr->opcode = (tmp >> 11) & 0xf;
-
-	if (tmp & 0x0400) pdhdr->aa = 1;
-	if (tmp & 0x0200) pdhdr->tc = 1;
-	if (tmp & 0x0100) pdhdr->rd = 1;
-	if (tmp & 0x0080) pdhdr->ra = 1;
-
-	pdhdr->rcode = tmp & 0xf;
-	pdhdr->qdcount = get16(&msg[4]);
-	pdhdr->ancount = get16(&msg[6]);
-	pdhdr->nscount = get16(&msg[8]);
-	pdhdr->arcount = get16(&msg[10]);
-
-
-	/* Now parse the variable length sections */
-	cp = &msg[12];
-
-	/* Question section */
-	for (i = 0; i < pdhdr->qdcount; i++)
-	{
-		cp = dns_question(msg, cp);
-   #ifdef _DNS_DEBUG_
-      printf("MAX_DOMAIN_NAME is too small, it should be redfine in dns.h"
-   #endif
-		if(!cp) return -1;
-	}
-
-	/* Answer section */
-	for (i = 0; i < pdhdr->ancount; i++)
-	{
-		cp = dns_answer(msg, cp, ip_from_dns);
-   #ifdef _DNS_DEBUG_
-      printf("MAX_DOMAIN_NAME is too small, it should be redfine in dns.h"
-   #endif
-		if(!cp) return -1;
-	}
-
-	/* Name server (authority) section */
-	for (i = 0; i < pdhdr->nscount; i++)
-	{
-		;
-	}
-
-	/* Additional section */
-	for (i = 0; i < pdhdr->arcount; i++)
-	{
-		;
-	}
-
-	if(pdhdr->rcode == 0) return 1;		// No error
-	else return 0;
-}
-
 
 /*
  *              MAKE DNS QUERY MESSAGE
@@ -483,10 +304,10 @@ int16_t dns_makequery(uint16_t op, char * name, uint8_t * buf, uint16_t len)
  * Note        : timeout : retry count and timer both over.
  */
 
+static uint8_t retry_count;	/* v1.5.x RC2: file scope so that DNS_run() can start every run from the same state */
+
 int8_t check_DNS_timeout(void)
 {
-	static uint8_t retry_count;
-
 	if(dns_1s_tick >= DNS_WAIT_TIME)
 	{
 		dns_1s_tick = 0;
@@ -518,29 +339,40 @@ int8_t DNS_run(uint8_t * dns_ip, uint8_t * name, uint8_t * ip_from_dns)
 	struct dhdr dhp;
 	uint8_t ip[4];
 	uint16_t len, port;
+	uint16_t query_len;
 	int8_t ret_check_timeout;
    
    // Socket open
    socket(DNS_SOCKET, Sn_MR_UDP, 0, 0);
 
+	/* v1.5.x RC2: count the wait from this query. The first query is transmission 1 of
+	   MAX_DNS_RETRY, so a run takes at most MAX_DNS_RETRY * DNS_WAIT_TIME seconds. The tick
+	   and the count used to keep whatever the last run or the uptime left in them. */
+	dns_1s_tick = 0;
+	retry_count = 1;
+
 #ifdef _DNS_DEBUG_
 	printf("> DNS Query to DNS Server : %d.%d.%d.%d\r\n", dns_ip[0], dns_ip[1], dns_ip[2], dns_ip[3]);
 #endif
    
-	len = dns_makequery(0, (char *)name, pDNSMSG, MAX_DNS_BUF_SIZE);
-	sendto(DNS_SOCKET, pDNSMSG, len, dns_ip, IPPORT_DOMAIN);
+	query_len = dns_makequery(0, (char *)name, pDNSMSG, MAX_DNS_BUF_SIZE);
+	sendto(DNS_SOCKET, pDNSMSG, query_len, dns_ip, IPPORT_DOMAIN);
 
 	while (1)
 	{
-		if ((len = getSn_RX_RSR(DNS_SOCKET)) > 0)
+		if (getSn_RX_RSR(DNS_SOCKET) > 0)
 		{
-			if (len > MAX_DNS_BUF_SIZE) len = MAX_DNS_BUF_SIZE;
-			len = recvfrom(DNS_SOCKET, pDNSMSG, len, ip, &port);
+			/* A datagram bigger than MAX_DNS_BUF_SIZE is read and dropped whole (returns 0). */
+			len = segcp_recv_udp_raw(DNS_SOCKET, pDNSMSG, MAX_DNS_BUF_SIZE, ip, &port);
+			if(len != 0 && port == IPPORT_DOMAIN && memcmp(ip, dns_ip, 4) == 0)
+			{
 #ifdef _DNS_DEBUG_
-			printf("> Receive DNS message from %d.%d.%d.%d(%d). len = %d\r\n", ip[0], ip[1], ip[2], ip[3],port,len);
+				printf("> Receive DNS message from %d.%d.%d.%d(%d). len = %d\r\n", ip[0], ip[1], ip[2], ip[3],port,len);
 #endif
-			ret = parseDNSMSG(&dhp, pDNSMSG, ip_from_dns);
-			break;
+				ret = parseDNSMSG(&dhp, pDNSMSG, len, ip_from_dns);
+				break;
+			}
+			/* Dropped (oversized, or not from the DNS server): keep waiting, the timeout below still runs. */
 		}
 		// Check Timeout
 		ret_check_timeout = check_DNS_timeout();
@@ -549,6 +381,7 @@ int8_t DNS_run(uint8_t * dns_ip, uint8_t * name, uint8_t * ip_from_dns)
 #ifdef _DNS_DEBUG_
 			printf("> DNS Server is not responding : %d.%d.%d.%d\r\n", dns_ip[0], dns_ip[1], dns_ip[2], dns_ip[3]);
 #endif
+			close(DNS_SOCKET); /* v1.5.x RC2: do not leave the UDP socket open after a failed run */
 			return 0; // timeout occurred
 		}
 		else if (ret_check_timeout == 0) {
@@ -556,7 +389,12 @@ int8_t DNS_run(uint8_t * dns_ip, uint8_t * name, uint8_t * ip_from_dns)
 #ifdef _DNS_DEBUG_
 			printf("> DNS Timeout\r\n");
 #endif
-			sendto(DNS_SOCKET, pDNSMSG, len, dns_ip, IPPORT_DOMAIN);
+			/* v1.5.x RC2: send the query again. It used to send pDNSMSG with len, which is 0
+			   here (ioLibrary sendto() refuses that), and the buffer may hold a dropped
+			   datagram by now. Build the same query with the same ID. */
+			DNS_MSGID--;
+			query_len = dns_makequery(0, (char *)name, pDNSMSG, MAX_DNS_BUF_SIZE);
+			sendto(DNS_SOCKET, pDNSMSG, query_len, dns_ip, IPPORT_DOMAIN);
 		}
 	}
 	close(DNS_SOCKET);

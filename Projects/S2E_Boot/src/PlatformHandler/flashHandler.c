@@ -63,36 +63,14 @@ void erase_flash_block(uint32_t block_addr)
 
 uint32_t write_flash(uint32_t addr, uint8_t * data, uint32_t data_len)
 {
-	// Invalid memory address range: Data blocks
-	if((addr >= DAT0_START_ADDR) && (addr == (addr & DAT1_END_ADDR)))
-	{
-		if((data_len > SECT_SIZE) || (DAT0_START_ADDR + data_len > DAT1_END_ADDR))
-		{
-#ifdef _FLASH_DEBUG_
-			printf(" > FLASH:WRITE_FAILED: Invalid memory address range [0x%.8x]\r\n", addr);
-#endif
-			return 0;
-		}
-	}
-	
-	// Invalid data_len
-	if((data_len == 0) && (addr + data_len > DAT1_END_ADDR))
-	{
-#ifdef _FLASH_DEBUG_
-			printf(" > FLASH:WRITE_FAILED: Invalid data length [%d]\r\n", data_len);
-#endif
-		return 0; // (Max ~ 0x0003FFFF)
-	}
-	
-	 // Invalid memory address range: Information block, Do not access
-	if((addr > FLASH_END_ADDR) && (addr < DAT0_START_ADDR))
-	{
-#ifdef _FLASH_DEBUG_
-			printf(" > FLASH:WRITE_FAILED: Invalid memory address range [0x%.8x]\r\n", addr);
-#endif
-		return 0;
-	}
-	
+    uint32_t region_end;
+    if(data == NULL || data_len == 0) return 0;
+    if(addr <= FLASH_END_ADDR) region_end = FLASH_END_ADDR;
+    else if(addr >= DAT0_START_ADDR && addr <= DAT0_END_ADDR) region_end = DAT0_END_ADDR;
+    else if(addr >= DAT1_START_ADDR && addr <= DAT1_END_ADDR) region_end = DAT1_END_ADDR;
+    else return 0;
+    if(data_len > region_end - addr + 1) return 0;
+
 	__disable_irq();
 	
 	DO_IAP(IAP_PROG, addr, data, data_len);

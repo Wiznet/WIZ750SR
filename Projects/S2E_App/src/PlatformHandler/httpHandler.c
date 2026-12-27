@@ -10,6 +10,7 @@
 #include "segcp.h"
 #include "uartHandler.h"
 #include "httpHandler.h"
+#include "util.h"
 #include "httpParser.h"
 
 void make_json_devinfo(uint8_t * buf, uint16_t * len)
@@ -72,16 +73,66 @@ void make_json_devinfo(uint8_t * buf, uint16_t * len)
     );
 }
 
+static uint8_t http_param_present(const char *uri, const char *name)
+{
+    const char *p = uri;
+    size_t length = strlen(name);
+    while((p = strstr(p, name)) != NULL)
+    {
+        if((p == uri || p[-1] == '&' || p[-1] == '?' || p[-1] == '\n') &&
+           p[length] == '=') return 1;
+        p++;
+    }
+    return 0;
+}
+
+/* Validate request values before changing any live or persistent setting. */
+static uint8_t http_settings_valid(uint8_t *uri)
+{
+    static const struct {
+        const char *name;
+        uint32_t maximum;
+        uint8_t is_ip;
+    } fields[] = {
+        {"dhcp", 1, 0}, {"ip", 0, 1}, {"gw", 0, 1},
+        {"sub", 0, 1}, {"dns", 0, 1}, {"rip", 0, 1},
+        {"opmode", UDP_MODE, 0}, {"lport", 65535, 0}, {"rport", 65535, 0},
+        {"baud", baud_460800, 0}, {"databit", word_len8, 0},
+        {"parity", parity_even, 0}, {"stopbit", stop_bit2, 0},
+        {"flow", flow_reverserts, 0}, {"modbus", 2, 0}
+    };
+    uint8_t value[16], ip[4], i;
+    uint32_t number;
+    uint8_t *param;
+    for(i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+    {
+        param = get_http_param_value((char *)uri, (char *)fields[i].name, (char *)value, sizeof(value));
+        if(param == NULL)
+        {
+            if(http_param_present((const char *)uri, fields[i].name)) return 0;
+            continue;
+        }
+        if(fields[i].is_ip)
+        {
+            if(!is_ipaddr(param, ip)) return 0;
+        }
+        else if(!parse_u32(param, fields[i].maximum, &number)) return 0;
+    }
+    return 1;
+}
+
 uint8_t set_devinfo(uint8_t * uri)
 {
-	uint8_t buf[8];
+	uint8_t buf[16]; // v1.5.0: IP strings are up to 15 chars (was 8 and overflowed)
 	uint8_t ret = 0;
 	uint8_t * param;
 	uint8_t str_size;
 	DevConfig *dev_config = get_DevConfig_pointer();
   uint8_t uart_sel = 0;
   
-	if((param = get_http_param_value((char *)uri, "devname", (char*)buf)))
+	if(!http_settings_valid(uri)) return 0;
+
+    if((param = get_http_param_value((char *)uri, "devname", (char*)buf, sizeof(buf))))
 	{
 		memset(dev_config->module_name, 0x00, 15);
 		if((str_size = strlen((char*)param)) > 14) str_size = 14; // exception handling
@@ -90,43 +141,44 @@ uint8_t set_devinfo(uint8_t * uri)
 		ret = 1;
 	}
 
-	if((param = get_http_param_value((char *)uri, "dhcp", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "dhcp", (char*)buf, sizeof(buf))))
 	{
-		if(strstr((char const*)param, "1") != NULL) dev_config->options.dhcp_use = 1; // DHCP mode
+		if(param[0] == '1') dev_config->options.dhcp_use = 1; // DHCP mode
 		else dev_config->options.dhcp_use = 0; // Static mode
 		ret = 1;
 	}
 
 	if(dev_config->options.dhcp_use == 0) // Static mode
 	{
-		if((param = get_http_param_value((char *)uri, "ip", (char*)buf)))
+		if((param = get_http_param_value((char *)uri, "ip", (char*)buf, sizeof(buf))))
 		{
-			inet_addr_((unsigned char*)param, dev_config->network_info_common.local_ip);
+			is_ipaddr(param, dev_config->network_info_common.local_ip);
 			ret = 1;
 		}
-		if((param = get_http_param_value((char *)uri, "gw", (char*)buf)))
+		if((param = get_http_param_value((char *)uri, "gw", (char*)buf, sizeof(buf))))
 		{
-			inet_addr_((unsigned char*)param, dev_config->network_info_common.gateway);
+			is_ipaddr(param, dev_config->network_info_common.gateway);
 			ret = 1;
 		}
-		if((param = get_http_param_value((char *)uri, "sub", (char*)buf)))
+		if((param = get_http_param_value((char *)uri, "sub", (char*)buf, sizeof(buf))))
 		{
-			inet_addr_((unsigned char*)param, dev_config->network_info_common.subnet);
+			is_ipaddr(param, dev_config->network_info_common.subnet);
 			ret = 1;
 		}
-		if((param = get_http_param_value((char *)uri, "dns", (char*)buf)))
+		if((param = get_http_param_value((char *)uri, "dns", (char*)buf, sizeof(buf))))
 		{
-			inet_addr_((unsigned char*)param, dev_config->options.dns_server_ip);
+			is_ipaddr(param, dev_config->options.dns_server_ip);
 			ret = 1;
 		}
 	}
 
-	if((param = get_http_param_value((char *)uri, "opmode", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "opmode", (char*)buf, sizeof(buf))))
 	{
 	  dev_config->network_info[0].working_mode = ATOI(param, 10);
+      ret = 1;
 	}
 
-  if((param = get_http_param_value((char *)uri, "lport", (char*)buf)))
+  if((param = get_http_param_value((char *)uri, "lport", (char*)buf, sizeof(buf))))
   {
     dev_config->network_info[0].local_port = ATOI(param, 10);
     ret = 1;
@@ -134,47 +186,47 @@ uint8_t set_devinfo(uint8_t * uri)
   
   if(dev_config->network_info[0].working_mode != TCP_SERVER_MODE)
   {
-    if((param = get_http_param_value((char *)uri, "rip", (char*)buf)))
+    if((param = get_http_param_value((char *)uri, "rip", (char*)buf, sizeof(buf))))
 		{
-      inet_addr_((unsigned char*)param, dev_config->network_info[0].remote_ip);
+      is_ipaddr(param, dev_config->network_info[0].remote_ip);
 			ret = 1;
 		}
 
-    if((param = get_http_param_value((char *)uri, "rport", (char*)buf)))
+    if((param = get_http_param_value((char *)uri, "rport", (char*)buf, sizeof(buf))))
     {
 		  dev_config->network_info[0].remote_port = ATOI(param, 10);
 			ret = 1;
     }
   }
 
-	if((param = get_http_param_value((char *)uri, "baud", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "baud", (char*)buf, sizeof(buf))))
 	{
 		uint8_t baudrate_idx = ATOI(param, 10);
-		if(baudrate_idx > baud_230400) baudrate_idx = baud_115200; // 115200
+		/* http_settings_valid() checked the full numeric value. */
 		dev_config->serial_info[uart_sel].baud_rate = baudrate_idx;
 		ret = 1;
 	}
-	if((param = get_http_param_value((char *)uri, "databit", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "databit", (char*)buf, sizeof(buf))))
 	{
     dev_config->serial_info[uart_sel].data_bits = ATOI(param, 10);
 		ret = 1;
 	}
-	if((param = get_http_param_value((char *)uri, "parity", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "parity", (char*)buf, sizeof(buf))))
 	{
     dev_config->serial_info[uart_sel].parity = ATOI(param, 10);
 		ret = 1;
 	}
-	if((param = get_http_param_value((char *)uri, "stopbit", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "stopbit", (char*)buf, sizeof(buf))))
 	{
     dev_config->serial_info[uart_sel].stop_bits = ATOI(param, 10);
 		ret = 1;
 	}
-	if((param = get_http_param_value((char *)uri, "flow", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "flow", (char*)buf, sizeof(buf))))
 	{
     dev_config->serial_info[uart_sel].flow_control = ATOI(param, 10);
 		ret = 1;
 	}
-	if((param = get_http_param_value((char *)uri, "modbus", (char*)buf)))
+	if((param = get_http_param_value((char *)uri, "modbus", (char*)buf, sizeof(buf))))
 	{
     dev_config->modbus_enable = ATOI(param, 10);
 		ret = 1;

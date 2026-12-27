@@ -53,33 +53,99 @@ volatile uint16_t usRTUBufferPos;
 extern volatile uint8_t* pucASCIIBufferCur;
 extern volatile uint16_t usASCIIBufferPos;
 
-static bool mbTCPGet(uint8_t sock, uint8_t ** ppucMBTCPFrame, uint16_t * usTCPLength) {
-    struct __network_info *net = (struct __network_info *)get_DevConfig_pointer()->network_info;
+static uint16_t mb_get16(const uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
 
-    uint16_t len;
-    uint16_t usTCPBufPos;
-    uint8_t  peerip[4];
+static uint16_t mb_rx_used;
+
+void mbTCPReset(void)
+{
+    mb_rx_used = 0;
+}
+
+static bool mbTCPGet(uint8_t sock, uint8_t **frame, uint16_t *frame_len)
+{
+    struct __network_info *net = get_DevConfig_pointer()->network_info;
+    uint16_t target, available, remaining, datagram_remaining;
+    uint8_t peerip[4];
     uint16_t peerport;
+    int32_t received;
+    uint8_t step;
 
-    len = getSn_RX_RSR(sock);
-
-    if (len > 0) {
-        if (net->working_mode == UDP_MODE) {
-            usTCPBufPos = recvfrom(SOCK_DATA, aucTCPBuf, len, peerip, &peerport);
-
-            if (memcmp(peerip, net->remote_ip, sizeof(peerip)) || net->remote_port != peerport) {
-                net->remote_ip[0] = peerip[0];
-                net->remote_ip[1] = peerip[1];
-                net->remote_ip[2] = peerip[2];
-                net->remote_ip[3] = peerip[3];
-                net->remote_port = peerport;
-            }
-        } else {
-            usTCPBufPos = recv(sock, aucTCPBuf, len);
+    if(net->working_mode == UDP_MODE)
+    {
+        mbTCPReset();
+        if(getSn_RX_RSR(sock) == 0) return false;
+        received = recvfrom(sock, aucTCPBuf, sizeof(aucTCPBuf), peerip, &peerport);
+        if(received <= 0 || received > sizeof(aucTCPBuf)) return false;
+        if(getsockopt(sock, SO_REMAINSIZE, &datagram_remaining) != SOCK_OK)
+        {
+            close(sock);
+            return false;
         }
-        *ppucMBTCPFrame = &aucTCPBuf[0];
-        *usTCPLength = usTCPBufPos;
+        if(datagram_remaining != 0)
+        {
+            /* v1.5.x RC2: read and drop the rest of an oversized datagram. Closing the
+             * socket here made proc_SEG_udp() clear the UART receive buffer and reopen
+             * the socket for every such datagram. Close only if the rest cannot be read. */
+            while(datagram_remaining != 0)
+            {
+                if(recvfrom(sock, aucTCPBuf, sizeof(aucTCPBuf), peerip, &peerport) <= 0 ||
+                   getsockopt(sock, SO_REMAINSIZE, &datagram_remaining) != SOCK_OK)
+                {
+                    close(sock);
+                    return false;
+                }
+            }
+            return false;
+        }
+        if(received < 8 || received > 260 ||
+           mb_get16(aucTCPBuf + MB_TCP_LEN) + 6 != received ||
+           mb_get16(aucTCPBuf + MB_TCP_PID) != MB_TCP_PROTOCOL_ID) return false;
+        memcpy(net->remote_ip, peerip, sizeof(peerip));
+        net->remote_port = peerport;
+        *frame = aucTCPBuf;
+        *frame_len = (uint16_t)received;
         return true;
+    }
+
+    /* Keep one bounded frame in the existing buffer. Leave following frames in the socket. */
+    for(step = 0; step < 2; step++)
+    {
+        target = 6;
+        if(mb_rx_used >= 6)
+        {
+            target = mb_get16(aucTCPBuf + MB_TCP_LEN);
+            if(target < 2 || target > 254 ||
+               mb_get16(aucTCPBuf + MB_TCP_PID) != MB_TCP_PROTOCOL_ID)
+            {
+                mbTCPReset();
+                close(sock);
+                return false;
+            }
+            target += 6;
+        }
+        available = getSn_RX_RSR(sock);
+        remaining = target - mb_rx_used;
+        if(available == 0) return false;
+        if(available > remaining) available = remaining;
+        received = recv(sock, aucTCPBuf + mb_rx_used, available);
+        if(received <= 0)
+        {
+            if(received < 0) mbTCPReset();
+            return false;
+        }
+        if(received > available) { mbTCPReset(); close(sock); return false; }
+        mb_rx_used += (uint16_t)received;
+        if(mb_rx_used >= 8 && mb_rx_used == target)
+        {
+            *frame = aucTCPBuf;
+            *frame_len = mb_rx_used;
+            mb_rx_used = 0;
+            return true;
+        }
     }
     return false;
 }
@@ -90,6 +156,7 @@ static bool mbTCPPackage(uint8_t sock, uint8_t* pucRcvAddress, uint8_t** ppucFra
     uint16_t	usPID;
 
     if (mbTCPGet(sock, &pucMBTCPFrame, &usLength) != false) {
+        if(usLength < 8) return false;
         usPID = pucMBTCPFrame[MB_TCP_PID] << 8U;
         usPID |= pucMBTCPFrame[MB_TCP_PID + 1];
 

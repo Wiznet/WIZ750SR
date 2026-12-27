@@ -381,6 +381,7 @@ uint8_t device_appboot_update(void)
 
 uint16_t get_firmware_from_network(uint8_t sock, uint8_t * buf)
 {
+    int32_t received;
 	struct __firmware_update *fwupdate = (struct __firmware_update *)&(get_DevConfig_pointer()->firmware_update);
 	uint8_t len_buf[2] = {0, };
 	uint16_t len = 0;
@@ -417,12 +418,15 @@ uint16_t get_firmware_from_network(uint8_t sock, uint8_t * buf)
 			}
 			
 			// DATA_BUF_SIZE
-			if((len = getSn_RX_RSR(sock)) > 0)
+			if(recv_fwsize >= fwupdate->fwup_size && fwupdate->fwup_size != 0) return 0;
+            if((len = getSn_RX_RSR(sock)) > 0)
 			{
 				if(len > DATA_BUF_SIZE) len = DATA_BUF_SIZE;
 				if(recv_fwsize + len > fwupdate->fwup_size) len = fwupdate->fwup_size - recv_fwsize; // remain
 				
-				len = recv(sock, buf, len);
+				received = recv(sock, buf, len);
+                if(received <= 0 || received > len) return 0;
+                len = (uint16_t)received;
 				recv_fwsize += len;
 #ifdef _FWUP_DEBUG_
 				printf(" > SEGCP:UPDATE:RECV_LEN - %d bytes | [%d] bytes\r\n", len, recv_fwsize);
@@ -475,6 +479,7 @@ uint16_t get_firmware_from_network(uint8_t sock, uint8_t * buf)
 
 uint16_t get_firmware_from_server(uint8_t sock, uint8_t * server_ip, uint8_t * buf)
 {
+    int32_t received;
 	struct __firmware_update *fwupdate = (struct __firmware_update *)&(get_DevConfig_pointer()->firmware_update);
 	struct __firmware_update_extend *fwupdate_server = (struct __firmware_update_extend *)&(get_DevConfig_pointer()->firmware_update_extend);
 	struct __serial_info *serial = (struct __serial_info *)&(get_DevConfig_pointer()->serial_info);
@@ -540,12 +545,15 @@ uint16_t get_firmware_from_server(uint8_t sock, uint8_t * server_ip, uint8_t * b
 			}
 			
 			// DATA_BUF_SIZE
-			if((len = getSn_RX_RSR(sock)) > 0)
+			if(recv_fwsize >= fwupdate->fwup_size && fwupdate->fwup_size != 0) return 0;
+            if((len = getSn_RX_RSR(sock)) > 0)
 			{
 				if(len > DATA_BUF_SIZE) len = DATA_BUF_SIZE;
 				if(recv_fwsize + len > fwupdate->fwup_size) len = fwupdate->fwup_size - recv_fwsize; // remain
 				
-				len = recv(sock, buf, len);
+				received = recv(sock, buf, len);
+                if(received <= 0 || received > len) return 0;
+                len = (uint16_t)received;
 				
 				if(isHTTPHeaderParsed == 0) // HTTP header parsing
 				{

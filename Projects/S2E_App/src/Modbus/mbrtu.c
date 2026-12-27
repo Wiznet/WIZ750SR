@@ -58,11 +58,34 @@ void eMBRTUInit(uint32_t ulBaudRate) {
 
     printf("Baud Rate: %u, usTimerT35_50us = %u\r\n", baud_table[ulBaudRate], usTimerT35_50us);
     xMBPortTimersInit(usTimerT35_50us); // Initialize timer
+
+    /*  v1.5.x RC5: start as FreeModbus does - in the start-up state with the timer running, so
+        that the receiver is idle once the line has been silent for that time. The timer used to
+        be started only by the first byte: the receiver stayed in STATE_RX_INIT until then, and
+        the first frame after a reset was used up as that start-up wait and never forwarded.
+    */
+    eRcvState = STATE_RX_INIT;
+    vMBPortTimersEnable();
 }
 
 static bool mbRTUPackage(uint8_t * pucRcvAddress, uint8_t ** pucFrame, uint16_t * pusLength) {
     //	uint8_t i;
     //	for(i=0; i<usRcvBufferPos; i++){printf("%d ",ucRTUBuf[i]);}
+    uint16_t length = usRcvBufferPos;
+
+    /*  v1.5.x RC3: forward only a complete Modbus RTU frame. Every run of serial
+        bytes used to be forwarded with its last two bytes removed: 1 to 3 bytes
+        became a 5 to 7 byte TCP frame (the length wrapped below zero), frames up
+        to 2041 bytes went out as they were, and a frame damaged on the line
+        reached the Modbus TCP master as a valid response, because the CRC that
+        would have shown the damage is not part of the TCP frame.
+    */
+    if ((length < MB_SER_PDU_SIZE_MIN) || (length > MB_RTU_FRAME_SIZE_MAX)) {
+        return false;
+    }
+    if (usMBCRC16((uint8_t *) ucRTUBuf, length) != 0) {
+        return false;
+    }
 
     /*  Save the address field. All frames are passed to the upper layed
         and the decision if a frame is used is done there.
@@ -72,7 +95,7 @@ static bool mbRTUPackage(uint8_t * pucRcvAddress, uint8_t ** pucFrame, uint16_t 
     /*  Total length of Modbus-PDU is Modbus-Serial-Line-PDU minus
         size of address field and CRC checksum.
     */
-    *pusLength = (uint16_t)(usRcvBufferPos - MB_SER_PDU_PDU_OFF - MB_SER_PDU_SIZE_CRC);
+    *pusLength = (uint16_t)(length - MB_SER_PDU_PDU_OFF - MB_SER_PDU_SIZE_CRC);
 
     /* Return the start of the Modbus PDU to the caller. */
     *pucFrame = (uint8_t *) & ucRTUBuf[MB_SER_PDU_PDU_OFF];
@@ -155,7 +178,8 @@ void RTU_Uart_RX(void) {
             ignored.
         */
         case STATE_RX_RCV:
-            if (usRcvBufferPos < MB_SER_PDU_SIZE_MAX) {
+            /* v1.5.x RC3: stop storing at the largest Modbus RTU frame (was the size of g_send_buf). */
+            if (usRcvBufferPos < MB_RTU_FRAME_SIZE_MAX) {
                 ucRTUBuf[usRcvBufferPos++] = ucByte;
                 //printf("%d ",ucByte);
             } else {

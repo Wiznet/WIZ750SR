@@ -5,46 +5,52 @@
 #include "util.h"
 
 
-uint8_t is_ipaddr(uint8_t * ipaddr, uint8_t * ret_ip)
+uint8_t is_ipaddr(uint8_t *ipaddr, uint8_t *ret_ip)
 {
-	uint8_t i = 0;
-	uint8_t dotcnt = 0;
-	uint16_t tval = 0;
-	uint8_t len = strlen((char *)ipaddr);
-	
-	uint8_t tmp[3] = {0, };
-	uint8_t tmpcnt = 0;
-	
-	if(len > 15 || len < 7) return 0;
-	
-	for(i = 0; i < len ; i++)
-	{
-		if(isdigit(ipaddr[i]))
-		{
-			tval = (tval * 10) + ipaddr[i] - '0';
-			if(tval > 255) return 0;
-			
-			// added for ret_ip arrary
-			tmp[tmpcnt++] = ipaddr[i];
-			if(tmpcnt > sizeof(tmp)) return 0;
-		}
-		else if(ipaddr[i] == '.')
-		{
-			if(tval > 255) return 0;
-			if(++dotcnt > 4) return 0;
-			tval = 0;
-			
-			// added for ret_ip arrary
-			ret_ip[dotcnt-1] = atoi((char *)tmp);
-			memset(tmp, 0x00, sizeof(tmp));
-			tmpcnt = 0;
-		}
-		else return 0;
-	}
-	// added for ret_ip arrary
-	ret_ip[dotcnt] = atoi((char *)tmp);
-	
-	return 1;
+    uint8_t octets[4];
+    uint8_t count = 0, digits = 0;
+    uint16_t value = 0;
+    const uint8_t *p = ipaddr;
+
+    if(ipaddr == NULL || ret_ip == NULL) return 0;
+    for(;; p++)
+    {
+        if(*p >= '0' && *p <= '9')
+        {
+            if(digits == 3) return 0;
+            value = (uint16_t)(value * 10 + *p - '0');
+            if(value > 255) return 0;
+            digits++;
+        }
+        else
+        {
+            if(digits == 0 || count >= sizeof(octets)) return 0;
+            octets[count++] = (uint8_t)value;
+            if(*p == 0) break;
+            if(*p != '.' || count == sizeof(octets)) return 0;
+            value = 0;
+            digits = 0;
+        }
+    }
+    if(count != sizeof(octets)) return 0;
+    memcpy(ret_ip, octets, sizeof(octets));
+    return 1;
+}
+
+uint8_t parse_u32(const uint8_t *text, uint32_t maximum, uint32_t *result)
+{
+    uint32_t value = 0;
+    uint8_t digit;
+    if(text == NULL || result == NULL || *text == 0) return 0;
+    while(*text != 0)
+    {
+        if(*text < '0' || *text > '9') return 0;
+        digit = (uint8_t)(*text++ - '0');
+        if(digit > maximum || value > (maximum - digit) / 10) return 0;
+        value = value * 10 + digit;
+    }
+    *result = value;
+    return 1;
 }
 
 
@@ -62,17 +68,11 @@ uint8_t is_hexstr(uint8_t * hexstr)
 
 uint8_t is_hex(uint8_t hex)
 {
-	uint8_t ret = hex;
-	
-	if(hex < 0x11) return 0xFF;
-
-	if(isdigit(hex)) ret = hex - '0';
-	else if(hex > '\'' && hex < 'g') ret = hex - 'a' + 0x10;
-	else if(hex > '@'  && hex > 'G') ret = hex - 'A' + 0x10;
-	
-	return ret;
+    if(hex >= '0' && hex <= '9') return (uint8_t)(hex - '0');
+    if(hex >= 'a' && hex <= 'f') return (uint8_t)(hex - 'a' + 10);
+    if(hex >= 'A' && hex <= 'F') return (uint8_t)(hex - 'A' + 10);
+    return 0xFF;
 }
-
 
 uint8_t is_macaddr(uint8_t * macstr, uint8_t * digitstr, uint8_t * mac)
 {

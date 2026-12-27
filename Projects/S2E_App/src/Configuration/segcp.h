@@ -2,6 +2,7 @@
 #define __SEGCP_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 //#define _SEGCP_DEBUG_
 
@@ -108,8 +109,9 @@ extern uint8_t gSEGCPPRIVILEGE;
 
 void do_segcp(void);
 
-uint8_t parse_SEGCP(uint8_t * pmsg, uint8_t * param);
-uint16_t proc_SEGCP(uint8_t * segcp_req, uint8_t * segcp_rep);
+// v1.5.0: callers pass the valid input length and the destination / reply buffer size
+uint8_t parse_SEGCP(const uint8_t * pmsg, size_t msg_len, uint8_t * param, size_t param_size);
+uint16_t proc_SEGCP(uint8_t * segcp_req, uint8_t * segcp_rep, uint16_t rep_size);
 
 uint16_t proc_SEGCP_tcp(uint8_t * segcp_req, uint8_t * segcp_rep);
 uint16_t proc_SEGCP_udp(uint8_t * segcp_req, uint8_t * segcp_rep);

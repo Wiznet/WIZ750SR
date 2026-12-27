@@ -45,7 +45,10 @@
 
 
 /* Defines for firmware update */
-#define DEVICE_FWUP_SIZE			DEVICE_APP_SIZE // Firmware size - 50kB MAX
+/* v1.5.0: the last 256-byte sector of the App area is reserved for the Boot's App Valid Record.
+ * Keep identical to S2E_Boot deviceHandler.h, the App linker setting and tools/make_production_image.py. */
+#define DEVICE_APP_VALID_REC_SIZE	(0x100)
+#define DEVICE_FWUP_SIZE			(DEVICE_APP_SIZE - DEVICE_APP_VALID_REC_SIZE) // v1.5.0: 0x18F00 (99.75kB) MAX
 #define DEVICE_FWUP_TIMEOUT			5000 // 5 secs.
 
 #define DEVICE_FWUP_RET_SUCCESS		0x80

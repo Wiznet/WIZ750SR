@@ -67,6 +67,8 @@
 
 #include "index.h"
 #include "mb.h"
+#include "boot_id.h"
+#include <string.h>
 #include "mbrtu.h"
 // ## for debugging
 //#include "loopback.h"
@@ -95,6 +97,7 @@ static void W7500x_WZTOE_Init(void);
 static void set_WZTOE_NetTimeout(void);
 int8_t process_dhcp(void);
 int8_t process_dns(void);
+#define DNS_LINK_WAIT_MS    3000    // v1.5.x RC5: longest wait for the PHY link before the start-up DNS query
 void Dev_Mode_Check(uint8_t sock);
 
 // Debug messages
@@ -123,6 +126,18 @@ uint8_t prev_triggercode_idx = 0;
 /* Public variables ---------------------------------------------------------*/
 // Shared buffer declaration
 uint8_t g_send_buf[DATA_BUF_SIZE];
+
+/*  v1.5.x RC3: DHCP works in the last DHCP_MSG_BUF_SIZE bytes of g_send_buf.
+    It used to work at the start of g_send_buf, where serial bytes wait to be sent
+    (u2e_size of them in seg.c, or a Modbus serial frame). DHCP_run() receives any
+    datagram that arrives on UDP port 68 at any time, and builds a request at every
+    lease renewal, so those waiting bytes were overwritten and then sent.
+    DHCP_BUF_OFFSET is a multiple of 4, so the DHCP message keeps the alignment of
+    g_send_buf. DHCP_run() is skipped while the waiting bytes reach that part of the
+    buffer (see the main loop); a Modbus serial frame never does (at most 7 + 510 bytes).
+*/
+#define DHCP_BUF_OFFSET         (DATA_BUF_SIZE - DHCP_MSG_BUF_SIZE)
+extern uint16_t u2e_size;
 uint8_t g_recv_buf[DATA_BUF_SIZE];
 
 extern uint8_t gSEGCPREQ[CONFIG_BUF_SIZE];
@@ -301,7 +316,7 @@ int main(void)
             }
         }
 #endif        
-        if(dev_config->options.dhcp_use) DHCP_run(); // DHCP client handler for IP renewal
+        if(dev_config->options.dhcp_use && (u2e_size <= DHCP_BUF_OFFSET)) DHCP_run(); // DHCP client handler for IP renewal
         
         if (dev_config->options.pw_search[0] == 0) { //search ID Disabled
           for(i = 0; i < MAX_HTTPSOCK; i++)	httpServer_run(i);
@@ -426,7 +441,7 @@ int8_t process_dhcp(void)
 #ifdef _MAIN_DEBUG_
     printf(" - DHCP Client running\r\n");
 #endif
-    DHCP_init(SOCK_DHCP, g_send_buf);
+    DHCP_init(SOCK_DHCP, g_send_buf + DHCP_BUF_OFFSET);
     reg_dhcp_cbfunc(w7500x_dhcp_assign, w7500x_dhcp_assign, w7500x_dhcp_conflict);
     
     set_device_status(ST_UPGRADE);
@@ -495,6 +510,20 @@ int8_t process_dns(void)
 #endif
     
     DNS_init(SOCK_DNS, g_send_buf);
+
+    /*  v1.5.x RC5: with a static address this runs a few hundred ms after the reset, before the
+        PHY has a link. The first query was handed to the chip and never reached the line; what a
+        server saw as the first query, 3 s later, was already its retransmission, so a lost
+        retransmission ended the run. Wait for the link, at most DNS_LINK_WAIT_MS; without a
+        link the run goes on as before. (The watchdog is started after this, in main().)
+    */
+    {
+        uint32_t waited_ms;
+        for(waited_ms = 0; (waited_ms < DNS_LINK_WAIT_MS) && (get_phylink_in_pin() != 0); waited_ms += 10)
+        {
+            delay(10);
+        }
+    }
     
     dns_server_ip[0] = dev_config->options.dns_server_ip[0];
     dns_server_ip[1] = dev_config->options.dns_server_ip[1];
@@ -555,6 +584,25 @@ void display_Dev_Info_header(void)
 #endif
     
     printf(" >> Firmware version: %d.%d.%d %s\r\n", dev_config->fw_ver[0], dev_config->fw_ver[1], dev_config->fw_ver[2], STR_VERSION_STATUS);
+
+    // v1.5.0: report the Boot version. Boot images before v1.5.0 have no ID block.
+    {
+        const boot_id_t *boot_id = 0;
+        uint32_t addr;
+        for(addr = BOOT_ID_SCAN_START; addr + sizeof(boot_id_t) <= BOOT_ID_SCAN_END; addr++)
+        {
+            if(*(const volatile char *)addr != BOOT_ID_MAGIC[0]) continue;
+            if(memcmp((const void *)addr, BOOT_ID_MAGIC, BOOT_ID_MAGIC_LEN) == 0) { boot_id = (const boot_id_t *)addr; break; }
+        }
+        if(boot_id != 0)
+        {
+            printf(" >> Boot version: %d.%d.%d\r\n", boot_id->ver[0], boot_id->ver[1], boot_id->ver[2]);
+        }
+        else
+        {
+            printf(" >> WARNING: Boot is older than v1.5.0. Update App and Boot together with the ISP tool.\r\n");
+        }
+    }
     printf("%s\r\n", STR_BAR);
 }
 
@@ -577,7 +625,7 @@ void display_Dev_Info_main(void)
         printf("\t- TCP Retransmission retry: [%d]\r\n", getRCR());
     
     printf(" - Search ID code: \r\n");
-        printf("\t- %s: [%s]\r\n", (dev_config->options.pw_search[0] != 0)?"Enabled":"Disabled", (dev_config->options.pw_search[0] != 0)?dev_config->options.pw_search:"None");
+        printf("\t- %s\r\n", (dev_config->options.pw_search[0] != 0)?"Enabled":"Disabled");
     
     printf(" - Ethernet connection password: \r\n");
         printf("\t- %s %s\r\n", (dev_config->options.pw_connect_en == 1)?"Enabled":"Disabled", "(TCP server / mixed mode only)");

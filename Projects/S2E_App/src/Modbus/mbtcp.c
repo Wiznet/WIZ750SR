@@ -6,6 +6,7 @@
 #include "mbrtu.h"
 #include "mbcrc.h"
 #include "mbascii.h"
+#include "mb.h"
 #include "common.h"
 #include "ConfigData.h"
 
@@ -63,6 +64,7 @@ static uint16_t mb_rx_used;
 void mbTCPReset(void)
 {
     mb_rx_used = 0;
+    mbRTURetryCancel();
 }
 
 static bool mbTCPGet(uint8_t sock, uint8_t **frame, uint16_t *frame_len)
@@ -131,6 +133,7 @@ static bool mbTCPGet(uint8_t sock, uint8_t **frame, uint16_t *frame_len)
         remaining = target - mb_rx_used;
         if(available == 0) return false;
         if(available > remaining) available = remaining;
+        mbRTURetryCancel(); // the last request in this buffer is overwritten
         received = recv(sock, aucTCPBuf + mb_rx_used, available);
         if(received <= 0)
         {

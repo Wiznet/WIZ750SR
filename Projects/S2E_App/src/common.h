@@ -17,7 +17,7 @@
     the App and Boot start-up messages and the web page show "rc3".
     Set it back to "Stable" for the release build.
 */
-#define STR_VERSION_STATUS      "rc5"
+#define STR_VERSION_STATUS      "rc6"
 
 //////////////////////////////////
 // W7500x HW Socket Definition  //

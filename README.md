@@ -97,7 +97,7 @@ These are Firmware projects (source code) based on Keil IDE for ARM (version 5)
 ### Boot with App CRC check (branch `WIZ750SR_CRC`)
 v1.4.5 (CRC)
 
-This branch uses the same version number as the master branch (v1.4.5). The device and the Configuration Tool show `1.4.5` for both, so check the file name: files of this branch have `_CRC` in the name.
+This branch uses the same version number as the master branch (v1.4.5). The device and the Configuration Tool show `1.4.5+CRC` for this firmware and `1.4.5` for the master firmware. The firmware files of this branch have `_CRC` in the name.
 
  - Boot:
    - Check the whole App image with CRC32 at every start. If the App is incomplete or damaged, the device stays in Boot mode so that the App can be uploaded again.

@@ -12,7 +12,7 @@
 #define MAINTENANCE_VER         5
 
 //#define STR_VERSION_STATUS      //"Final"//"Develop" // or "Stable"
-#define STR_VERSION_STATUS      "Stable"
+#define STR_VERSION_STATUS      "+CRC"  // shown as 1.4.5+CRC (Boot with the App CRC check)
 
 //////////////////////////////////
 // W7500x HW Socket Definition  //

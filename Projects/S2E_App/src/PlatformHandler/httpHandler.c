@@ -29,7 +29,7 @@ void make_json_devinfo(uint8_t * buf, uint16_t * len)
   stopbit_index[uart_sel] = dev_config->serial_info[uart_sel].stop_bits;
 
   
-	*len = sprintf((char *)buf, "DevinfoCallback({\"fwver\":\"%d.%d.%d_%s\","\
+	*len = sprintf((char *)buf, "DevinfoCallback({\"fwver\":\"%d.%d.%d%s\","\
                                                "\"devname\":\"%s\","\
                                                "\"pcode\":\"%d-%d-%d\","\
                                                "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","\

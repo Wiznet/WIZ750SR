@@ -583,7 +583,7 @@ void display_Dev_Info_header(void)
     #endif
 #endif
     
-    printf(" >> Firmware version: %d.%d.%d %s\r\n", dev_config->fw_ver[0], dev_config->fw_ver[1], dev_config->fw_ver[2], STR_VERSION_STATUS);
+    printf(" >> Firmware version: %d.%d.%d%s\r\n", dev_config->fw_ver[0], dev_config->fw_ver[1], dev_config->fw_ver[2], STR_VERSION_STATUS);
 
     // report the Boot version. Boot images without the App CRC check have no ID block.
     {

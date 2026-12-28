@@ -304,7 +304,7 @@ int16_t dns_makequery(uint16_t op, char * name, uint8_t * buf, uint16_t len)
  * Note        : timeout : retry count and timer both over.
  */
 
-static uint8_t retry_count;	/* v1.5.x RC2: file scope so that DNS_run() can start every run from the same state */
+static uint8_t retry_count;	/* file scope so that DNS_run() can start every run from the same state */
 
 int8_t check_DNS_timeout(void)
 {
@@ -345,7 +345,7 @@ int8_t DNS_run(uint8_t * dns_ip, uint8_t * name, uint8_t * ip_from_dns)
    // Socket open
    socket(DNS_SOCKET, Sn_MR_UDP, 0, 0);
 
-	/* v1.5.x RC2: count the wait from this query. The first query is transmission 1 of
+	/* count the wait from this query. The first query is transmission 1 of
 	   MAX_DNS_RETRY, so a run takes at most MAX_DNS_RETRY * DNS_WAIT_TIME seconds. The tick
 	   and the count used to keep whatever the last run or the uptime left in them. */
 	dns_1s_tick = 0;
@@ -381,7 +381,7 @@ int8_t DNS_run(uint8_t * dns_ip, uint8_t * name, uint8_t * ip_from_dns)
 #ifdef _DNS_DEBUG_
 			printf("> DNS Server is not responding : %d.%d.%d.%d\r\n", dns_ip[0], dns_ip[1], dns_ip[2], dns_ip[3]);
 #endif
-			close(DNS_SOCKET); /* v1.5.x RC2: do not leave the UDP socket open after a failed run */
+			close(DNS_SOCKET); /* do not leave the UDP socket open after a failed run */
 			return 0; // timeout occurred
 		}
 		else if (ret_check_timeout == 0) {
@@ -389,7 +389,7 @@ int8_t DNS_run(uint8_t * dns_ip, uint8_t * name, uint8_t * ip_from_dns)
 #ifdef _DNS_DEBUG_
 			printf("> DNS Timeout\r\n");
 #endif
-			/* v1.5.x RC2: send the query again. It used to send pDNSMSG with len, which is 0
+			/* send the query again. It used to send pDNSMSG with len, which is 0
 			   here (ioLibrary sendto() refuses that), and the buffer may hold a dropped
 			   datagram by now. Build the same query with the same ID. */
 			DNS_MSGID--;

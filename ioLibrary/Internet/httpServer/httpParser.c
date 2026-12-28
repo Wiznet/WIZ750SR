@@ -177,7 +177,7 @@ void parse_http_request(
     request->METHOD = METHOD_ERR;
     return;
   }
-  /* v1.5.0: bounded copy */
+  /* bounded copy */
   strncpy((char *)request->URI, nexttok, MAX_URI_SIZE - 1);
   request->URI[MAX_URI_SIZE - 1] = 0;
 }
@@ -229,16 +229,16 @@ uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf, uin
 	if(!uri || !param_name) return 0;
 
 	/***************/
-	if(!param_buf || param_buf_size < 2) return 0; /* v1.5.0 */
-	mid(uri, "Content-Length: ", "\r\n", (char *)tmp_buf, sizeof(tmp_buf)); /* v1.5.0: bounded */
+	if(!param_buf || param_buf_size < 2) return 0;
+	mid(uri, "Content-Length: ", "\r\n", (char *)tmp_buf, sizeof(tmp_buf)); /* bounded */
 	content_len = ATOI(tmp_buf, 10);
 	uri = strstr(uri, "\r\n\r\n");
-	if(!uri) return 0; /* v1.5.0: no header/body separator */
+	if(!uri) return 0; /* no header/body separator */
 	uri += 4;
-	if(content_len < strlen(uri)) uri[content_len] = 0; /* v1.5.0: Content-Length cannot move the terminator past the body */
+	if(content_len < strlen(uri)) uri[content_len] = 0; /* Content-Length cannot move the terminator past the body */
 	/***************/
 
-	/* v1.5.x RC2: the name must be a whole parameter name: at the start of the body or
+	/* the name must be a whole parameter name: at the start of the body or
 	   after '&', and followed by '='. A plain strstr() also found "ip" inside "rip=" and
 	   inside a value such as "devname=ship1". */
 	if(param_name[0] == 0) return 0;
@@ -259,7 +259,7 @@ uint8_t * get_http_param_value(char* uri, char* param_name, char* param_buf, uin
 		}
 		len = pos2 - name;
 
-		if(len >= param_buf_size) return 0; /* v1.5.0: value does not fit param_buf */
+		if(len >= param_buf_size) return 0; /* value does not fit param_buf */
 		if(len)
 		{
 			ret[len] = 0;
@@ -342,7 +342,7 @@ void inet_addr_(uint8_t * addr, uint8_t *ip)
 	for(i = 0; i < 4 ; i++)
 	{
 		nexttok = (uint8_t *)strtok((char *)nexttok, ".");
-		if(!nexttok) break; /* v1.5.0: fewer than 4 octets */
+		if(!nexttok) break; /* fewer than 4 octets */
 		if(nexttok[0] == '0' && nexttok[1] == 'x') num = ATOI(nexttok+2,0x10);
 		else num = ATOI(nexttok,10);
 		ip[i] = num;
@@ -385,13 +385,13 @@ void mid(char* src, char* s1, char* s2, char* sub, uint16_t sub_size)
 	if(!sub || sub_size == 0) return;
 	sub[0] = 0;
 	sub1=strstr((char*)src,(char*)s1);
-	if(!sub1) return; /* v1.5.0: s1 not found */
+	if(!sub1) return; /* s1 not found */
 	sub1+=strlen((char*)s1);
 	sub2=strstr((char*)sub1,(char*)s2);
-	if(!sub2) return; /* v1.5.0: s2 not found */
+	if(!sub2) return; /* s2 not found */
 
 	n=sub2-sub1;
-	if(n >= sub_size) n = sub_size - 1; /* v1.5.0: bounded */
+	if(n >= sub_size) n = sub_size - 1; /* bounded */
 	strncpy((char*)sub,(char*)sub1,n);
 	sub[n]='\0';
 }

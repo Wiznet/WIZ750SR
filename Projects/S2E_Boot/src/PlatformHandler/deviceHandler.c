@@ -27,7 +27,7 @@ uint8_t flag_fw_from_network_timeout = SEGCP_DISABLE;
 extern uint8_t g_recv_buf[DATA_BUF_SIZE];
 
 /* ------------------------------------------------------------------------------------------------
- * v1.5.0: App Valid Record
+ * App Valid Record
  *  - Stored in the last sector of the App area (DEVICE_APP_VALID_REC_ADDR, 0x1FF00).
  *  - Written by the Boot only after a complete upload whose flash contents were read back and
  *    matched the received data. The magic word is written last.
@@ -372,7 +372,7 @@ uint8_t device_firmware_update(teDATASTORAGE stype)
 	uint16_t recv_len = 0;
 	uint16_t write_len = 0;
 	static uint32_t write_fw_len;
-	uint32_t recv_crc = 0; // v1.5.0: CRC32 of the received data
+	uint32_t recv_crc = 0; // CRC32 of the received data
 	uint32_t flash_crc;
 	uint8_t vret;
 	
@@ -416,7 +416,7 @@ uint8_t device_firmware_update(teDATASTORAGE stype)
 #if defined(__APP_VALID_FAULT_TEST__) && (__APP_VALID_FAULT_TEST__ == APP_VALID_FAULT_CORRUPT_READBACK)
 				if(write_fw_len == 0) g_recv_buf[0] ^= 0xFF; // simulate: flash content differs from the received data
 #endif
-				// v1.5.0: read back and compare with the received data before accepting the chunk
+				// read back and compare with the received data before accepting the chunk
 				if((write_len != recv_len) || (memcmp((const void *)(DEVICE_APP_MAIN_ADDR + write_fw_len), g_recv_buf, recv_len) != 0))
 				{
 					if(serial->serial_debug_en == SEGCP_ENABLE) printf(" > SEGCP:FW_UPDATE:FAILED - Flash verify error at offset %d\r\n", write_fw_len);
@@ -463,7 +463,7 @@ uint8_t device_firmware_update(teDATASTORAGE stype)
 	// shared code
 	if((ret != DEVICE_FWUP_RET_FAILED) && (write_fw_len == fwupdate->fwup_size))
 	{
-		// v1.5.0: the App Valid Record is written only for a complete, verified, executable image
+		// the App Valid Record is written only for a complete, verified, executable image
 		flash_crc = app_crc32_update(0, (const uint8_t *)DEVICE_APP_MAIN_ADDR, write_fw_len);
 		vret = app_vector_check(write_fw_len);
 
@@ -531,7 +531,7 @@ uint16_t get_firmware_from_network(uint8_t sock, uint8_t * buf)
 				erase_flash_block(DEVICE_APP_MAIN_ADDR + BLOCK_SIZE);
 				APP_VALID_FAULT(APP_VALID_FAULT_MID_APP_ERASE);
 #endif
-				// v1.5.0: invalidate the App Valid Record first, then erase the whole App area (record sector included)
+				// invalidate the App Valid Record first, then erase the whole App area (record sector included)
 				app_valid_record_invalidate();
 				APP_VALID_FAULT(APP_VALID_FAULT_AFTER_REC_ERASE);
 				

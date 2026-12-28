@@ -27,7 +27,7 @@
 #include "ff.h" 	// header file for FatFs library (FAT file system)
 #endif
 
-/* v1.5.0: the buffers given to httpServer_init() are HTTP_BUF_SIZE (httpParser.h).
+/* the buffers given to httpServer_init() are HTTP_BUF_SIZE (httpParser.h).
  * Receive and send in units that fit them. Flash/SD paths also write buf[send_len+1]. */
 #define HTTP_SEND_CHUNK		(HTTP_BUF_SIZE - 2)
 #ifndef DATA_BUF_SIZE
@@ -166,7 +166,7 @@ void httpServer_run(uint8_t seqnum)
 				case STATE_HTTP_IDLE :
 					if ((len = getSn_RX_RSR(s)) > 0)
 					{
-						if (len > HTTP_BUF_SIZE - 1) len = HTTP_BUF_SIZE - 1; /* v1.5.0 */
+						if (len > HTTP_BUF_SIZE - 1) len = HTTP_BUF_SIZE - 1;
 						received = recv(s, (uint8_t *)http_request, len);
                         if(received <= 0 || received >= HTTP_BUF_SIZE) break;
                         len = (uint16_t)received;
@@ -563,7 +563,7 @@ static void http_process_handler(uint8_t s, st_http_request * p_http_request)
 			if(p_http_request->TYPE == PTYPE_CGI)
 			{
 				content_found = http_get_cgi_handler(uri_name, pHTTP_TX, &file_len);
-				if(content_found && (file_len <= (HTTP_BUF_SIZE-(strlen(RES_CGIHEAD_OK)+8)))) /* v1.5.0 */
+				if(content_found && (file_len <= (HTTP_BUF_SIZE-(strlen(RES_CGIHEAD_OK)+8))))
 				{
 					send_http_response_cgi(s, http_response, pHTTP_TX, (uint16_t)file_len);
 				}
@@ -660,7 +660,7 @@ static void http_process_handler(uint8_t s, st_http_request * p_http_request)
 #ifdef _HTTPSERVER_DEBUG_
 				printf("> HTTPSocket[%d] : [CGI: %s] / Response len [ %ld ]byte\r\n", s, content_found?"Content found":"Content not found", file_len);
 #endif
-				if(content_found && (file_len <= (HTTP_BUF_SIZE-(strlen(RES_CGIHEAD_OK)+8)))) /* v1.5.0 */
+				if(content_found && (file_len <= (HTTP_BUF_SIZE-(strlen(RES_CGIHEAD_OK)+8))))
 				{
 					send_http_response_cgi(s, pHTTP_TX, http_response, (uint16_t)file_len);
 

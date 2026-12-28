@@ -8,16 +8,11 @@
 //////////////////////////////////
 /* Application Firmware Version */
 #define MAJOR_VER               1
-#define MINOR_VER               5
-#define MAINTENANCE_VER         0
+#define MINOR_VER               4
+#define MAINTENANCE_VER         5
 
 //#define STR_VERSION_STATUS      //"Final"//"Develop" // or "Stable"
-/*  v1.5.x RC3 TEST IMAGE: "rc3" makes this build tell itself apart from every other 1.5.0 build.
-    The App answers the VR command with "1.5.0rc3" (the custom-version branch in segcp.c), and
-    the App and Boot start-up messages and the web page show "rc3".
-    Set it back to "Stable" for the release build.
-*/
-#define STR_VERSION_STATUS      "rc6"
+#define STR_VERSION_STATUS      "Stable"
 
 //////////////////////////////////
 // W7500x HW Socket Definition  //

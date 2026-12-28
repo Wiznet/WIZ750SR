@@ -100,7 +100,7 @@ extern uint8_t gSEGCPPRIVILEGE;
 
 void do_segcp(void);
 
-// v1.5.0: callers pass the valid input length and the destination / reply buffer size
+// callers pass the valid input length and the destination / reply buffer size
 uint8_t parse_SEGCP(const uint8_t * pmsg, size_t msg_len, uint8_t * param, size_t param_size);
 uint16_t proc_SEGCP(uint8_t * segcp_req, uint8_t * segcp_rep, uint16_t rep_size);
 

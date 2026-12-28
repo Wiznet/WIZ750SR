@@ -136,7 +136,7 @@ static const char 	ERROR_REQUEST_PAGE[] = "HTTP/1.1 400 OK\r\nContent-Type: text
  */
 
 //#define MAX_URI_SIZE	1461
-/* v1.5.0: the request struct (2 + MAX_URI_SIZE) must fit in the HTTP buffer.
+/* the request struct (2 + MAX_URI_SIZE) must fit in the HTTP buffer.
  * WIZ750SR lends the 512-byte SEGCP buffers to the web server (main.c httpServer_init). */
 #ifndef HTTP_BUF_SIZE
 #define HTTP_BUF_SIZE	512

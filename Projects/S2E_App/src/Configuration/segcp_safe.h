@@ -1,7 +1,7 @@
 /*
  * segcp_safe.h
  *
- * Bounded SEGCP helpers shared by S2E_App and S2E_Boot (v1.5.0).
+ * Bounded SEGCP helpers shared by S2E_App and S2E_Boot.
  * Both projects compile this file from S2E_App/src/Configuration.
  *
  * Every function here takes the real input length and the destination size.

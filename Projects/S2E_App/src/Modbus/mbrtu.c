@@ -59,7 +59,7 @@ void eMBRTUInit(uint32_t ulBaudRate) {
     printf("Baud Rate: %u, usTimerT35_50us = %u\r\n", baud_table[ulBaudRate], usTimerT35_50us);
     xMBPortTimersInit(usTimerT35_50us); // Initialize timer
 
-    /*  v1.5.x RC5: start as FreeModbus does - in the start-up state with the timer running, so
+    /*  start as FreeModbus does - in the start-up state with the timer running, so
         that the receiver is idle once the line has been silent for that time. The timer used to
         be started only by the first byte: the receiver stayed in STATE_RX_INIT until then, and
         the first frame after a reset was used up as that start-up wait and never forwarded.
@@ -73,7 +73,7 @@ static bool mbRTUPackage(uint8_t * pucRcvAddress, uint8_t ** pucFrame, uint16_t 
     //	for(i=0; i<usRcvBufferPos; i++){printf("%d ",ucRTUBuf[i]);}
     uint16_t length = usRcvBufferPos;
 
-    /*  v1.5.x RC3: forward only a complete Modbus RTU frame. Every run of serial
+    /*  forward only a complete Modbus RTU frame. Every run of serial
         bytes used to be forwarded with its last two bytes removed: 1 to 3 bytes
         became a 5 to 7 byte TCP frame (the length wrapped below zero), frames up
         to 2041 bytes went out as they were, and a frame damaged on the line
@@ -178,7 +178,7 @@ void RTU_Uart_RX(void) {
             ignored.
         */
         case STATE_RX_RCV:
-            /* v1.5.x RC3: stop storing at the largest Modbus RTU frame (was the size of g_send_buf). */
+            /* stop storing at the largest Modbus RTU frame (was the size of g_send_buf). */
             if (usRcvBufferPos < MB_RTU_FRAME_SIZE_MAX) {
                 ucRTUBuf[usRcvBufferPos++] = ucByte;
                 //printf("%d ",ucByte);

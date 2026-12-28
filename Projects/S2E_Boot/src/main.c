@@ -127,7 +127,7 @@ uint8_t flag_s2e_application_running = OFF;
 uint8_t flag_process_dhcp_success = OFF;
 uint8_t flag_process_ip_success = OFF;
 
-// v1.5.0: Boot identification block (boot_id.h). App searches the Boot area for it.
+// Boot identification block (boot_id.h). App searches the Boot area for it.
 const boot_id_t g_boot_id __attribute__((used)) =
 {
 	BOOT_ID_MAGIC,
@@ -246,7 +246,7 @@ int main(void)
 #endif
 	}
 
-	// v1.5.0: jump only to a complete, verified App (App Valid Record + vectors + App CRC32).
+	// jump only to a complete, verified App (App Valid Record + vectors + App CRC32).
 	// Any failure keeps the device in Boot mode so the App can be uploaded again.
 	if(appjump_enable == ON)
 	{

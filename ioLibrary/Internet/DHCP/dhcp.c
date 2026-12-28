@@ -200,7 +200,7 @@ typedef struct {
 	uint8_t  OPT[OPT_SIZE]; ///< Option
 } RIP_MSG;
 
-/* v1.5.x RC3: the build stops here if DHCP_MSG_BUF_SIZE (dhcp.h) is not the size of one message. */
+/* the build stops here if DHCP_MSG_BUF_SIZE (dhcp.h) is not the size of one message. */
 typedef char dhcp_msg_buf_size_check[(sizeof(RIP_MSG) == DHCP_MSG_BUF_SIZE) ? 1 : -1];
 
 

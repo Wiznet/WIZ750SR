@@ -89,7 +89,7 @@ static bool mbTCPGet(uint8_t sock, uint8_t **frame, uint16_t *frame_len)
         }
         if(datagram_remaining != 0)
         {
-            /* v1.5.x RC2: read and drop the rest of an oversized datagram. Closing the
+            /* read and drop the rest of an oversized datagram. Closing the
              * socket here made proc_SEG_udp() clear the UART receive buffer and reopen
              * the socket for every such datagram. Close only if the rest cannot be read. */
             while(datagram_remaining != 0)

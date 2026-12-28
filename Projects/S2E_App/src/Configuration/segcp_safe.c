@@ -1,7 +1,7 @@
 /*
  * segcp_safe.c
  *
- * Bounded SEGCP helpers shared by S2E_App and S2E_Boot (v1.5.0).
+ * Bounded SEGCP helpers shared by S2E_App and S2E_Boot.
  * See segcp_safe.h.
  */
 

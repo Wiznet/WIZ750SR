@@ -1,10 +1,10 @@
 /*
  * boot_id.h
  *
- * v1.5.0: Boot identification block.
- * Boot v1.5.0 and later keep this block in their read-only data.
+ * Boot identification block.
+ * Boot images with the App CRC check keep this block in their read-only data.
  * App scans the Boot area (0x0000 - 0x6FFF) for the magic to tell
- * whether it runs on a v1.5.0+ Boot. Older Boot images do not contain the magic.
+ * whether it runs on a Boot with the App CRC check. Older Boot images do not contain the magic.
  *
  * (A fixed address with __at was tried first; it breaks the automatic
  *  placement of the Boot image, so the block is located by search instead.)

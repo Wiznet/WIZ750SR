@@ -15,7 +15,7 @@ volatile uint8_t mb_state_ascii_finish;
 #define MB_SER_PDU_ADDR_OFF     0       /*!< Offset of slave address in Ser-PDU. */
 #define MB_SER_PDU_PDU_OFF      1       /*!< Offset of Modbus-PDU in Ser-PDU. */
 
-/*  v1.5.x RC2: address + PDU (253) + LRC. A longer serial frame cannot become a
+/*  address + PDU (253) + LRC. A longer serial frame cannot become a
     Modbus TCP frame (260 bytes), so it is dropped while it is received.
 */
 #define MB_ASCII_BIN_SIZE_MAX   255
@@ -77,7 +77,7 @@ uint8_t prvucMBLRC(uint8_t * pucFrame, uint16_t usLen) {
 }
 
 static bool mbASCIIPackage(uint8_t * pucRcvAddress, uint8_t ** pucFrame, uint16_t * pusLength) {
-    /*  v1.5.x RC2: convert in place in the serial receive buffer (ucASCIIBuf, inside
+    /*  convert in place in the serial receive buffer (ucASCIIBuf, inside
         g_send_buf), as the RTU path does. The bytes used to be written through
         pucASCIIBufferCur, which points into the 263-byte Modbus TCP buffer at the
         place where the last TCP request ended (and nowhere before the first
@@ -157,7 +157,7 @@ void ASCII_Uart_RX(void) {
             }
             break;
         case STATE_RX_RCV:
-            /*  v1.5.x RC2: a start character always begins a new frame, and the
+            /*  a start character always begins a new frame, and the
                 frame is limited to what a Modbus TCP frame can carry.
             */
             if (ucByte == MB_ASCII_START) {
@@ -181,7 +181,7 @@ void ASCII_Uart_RX(void) {
             }
             break;
         case STATE_RX_ERROR:
-            /* v1.5.x RC2: leave the error state at the next frame start (it was never left). */
+            /* leave the error state at the next frame start (it was never left). */
             if (ucByte == MB_ASCII_START) {
                 usASCIIBufferPos = 0;
                 eRcvState = STATE_RX_RCV;

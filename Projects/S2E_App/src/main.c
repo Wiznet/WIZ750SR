@@ -97,7 +97,7 @@ static void W7500x_WZTOE_Init(void);
 static void set_WZTOE_NetTimeout(void);
 int8_t process_dhcp(void);
 int8_t process_dns(void);
-#define DNS_LINK_WAIT_MS    3000    // v1.5.x RC5: longest wait for the PHY link before the start-up DNS query
+#define DNS_LINK_WAIT_MS    3000    // longest wait for the PHY link before the start-up DNS query
 void Dev_Mode_Check(uint8_t sock);
 
 // Debug messages
@@ -127,7 +127,7 @@ uint8_t prev_triggercode_idx = 0;
 // Shared buffer declaration
 uint8_t g_send_buf[DATA_BUF_SIZE];
 
-/*  v1.5.x RC3: DHCP works in the last DHCP_MSG_BUF_SIZE bytes of g_send_buf.
+/*  DHCP works in the last DHCP_MSG_BUF_SIZE bytes of g_send_buf.
     It used to work at the start of g_send_buf, where serial bytes wait to be sent
     (u2e_size of them in seg.c, or a Modbus serial frame). DHCP_run() receives any
     datagram that arrives on UDP port 68 at any time, and builds a request at every
@@ -511,7 +511,7 @@ int8_t process_dns(void)
     
     DNS_init(SOCK_DNS, g_send_buf);
 
-    /*  v1.5.x RC5: with a static address this runs a few hundred ms after the reset, before the
+    /*  with a static address this runs a few hundred ms after the reset, before the
         PHY has a link. The first query was handed to the chip and never reached the line; what a
         server saw as the first query, 3 s later, was already its retransmission, so a lost
         retransmission ended the run. Wait for the link, at most DNS_LINK_WAIT_MS; without a
@@ -585,7 +585,7 @@ void display_Dev_Info_header(void)
     
     printf(" >> Firmware version: %d.%d.%d %s\r\n", dev_config->fw_ver[0], dev_config->fw_ver[1], dev_config->fw_ver[2], STR_VERSION_STATUS);
 
-    // v1.5.0: report the Boot version. Boot images before v1.5.0 have no ID block.
+    // report the Boot version. Boot images without the App CRC check have no ID block.
     {
         const boot_id_t *boot_id = 0;
         uint32_t addr;
@@ -600,7 +600,7 @@ void display_Dev_Info_header(void)
         }
         else
         {
-            printf(" >> WARNING: Boot is older than v1.5.0. Update App and Boot together with the ISP tool.\r\n");
+            printf(" >> WARNING: This Boot has no App CRC check. Update App and Boot together with the ISP tool.\r\n");
         }
     }
     printf("%s\r\n", STR_BAR);

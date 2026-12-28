@@ -123,7 +123,7 @@ static uint8_t http_settings_valid(uint8_t *uri)
 
 uint8_t set_devinfo(uint8_t * uri)
 {
-	uint8_t buf[16]; // v1.5.0: IP strings are up to 15 chars (was 8 and overflowed)
+	uint8_t buf[16]; // IP strings are up to 15 chars (was 8 and overflowed)
 	uint8_t ret = 0;
 	uint8_t * param;
 	uint8_t str_size;

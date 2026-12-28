@@ -73,7 +73,7 @@
 //#define _DNS_DEBUG_
 
 /*
- * v1.5.x RC2: largest DNS response that is accepted. 512 bytes is the largest UDP
+ * largest DNS response that is accepted. 512 bytes is the largest UDP
  * response a server sends to a query without EDNS0 (RFC 1035 4.2.1). A bigger datagram
  * is read and dropped whole, and a truncated response (TC bit) is refused; a response is
  * never parsed in part. The buffer given to DNS_init() must hold this many bytes.

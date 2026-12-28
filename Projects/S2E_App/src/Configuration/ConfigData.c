@@ -111,7 +111,7 @@ void set_DevConfig_to_factory_value(void)
 	dev_config.options.dns_server_ip[1] = 8;
 	dev_config.options.dns_server_ip[2] = 8;
 	dev_config.options.dns_server_ip[3] = 8;
-	memset(dev_config.options.dns_domain_name, 0x00, sizeof(dev_config.options.dns_domain_name)); // v1.5.0: was 50 for a 49-byte field
+	memset(dev_config.options.dns_domain_name, 0x00, sizeof(dev_config.options.dns_domain_name)); // was 50 for a 49-byte field
 	//memcpy(dev_config.options.dns_domain_name, "www.google.com", 14);
 
     dev_config.options.tcp_rcr_val = 8; // Default RCR(TCP retransmission retry count) value: 8

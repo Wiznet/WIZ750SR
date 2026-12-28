@@ -84,7 +84,7 @@ enum
 };
 
 /*
- * v1.5.x RC3: size of the buffer DHCP_init() needs: one DHCP message (236 bytes + 312 option bytes).
+ * size of the buffer DHCP_init() needs: one DHCP message (236 bytes + 312 option bytes).
  * DHCP_run() builds a message and sends it, or receives one and reads it, inside one call;
  * nothing in the buffer has to survive until the next call.
  */

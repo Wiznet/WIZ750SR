@@ -94,6 +94,38 @@ These are Firmware projects (source code) based on Keil IDE for ARM (version 5)
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | ![boot](http://user-images.githubusercontent.com/9648281/85361501-0e9a5900-b557-11ea-8173-5ae5aadc46c9.png) | ![app](https://user-images.githubusercontent.com/9648281/95705625-9be0f500-0c8f-11eb-9ddf-52d06c43fcf0.png) |
 
+### Boot with App CRC check (branch `WIZ750SR_CRC`)
+v1.4.5 (CRC)
+
+This branch uses the same version number as the master branch (v1.4.5). The device and the Configuration Tool show `1.4.5` for both, so check the file name: files of this branch have `_CRC` in the name.
+
+ - Boot:
+   - Check the whole App image with CRC32 at every start. If the App is incomplete or damaged, the device stays in Boot mode so that the App can be uploaded again.
+ - Configuration:
+   - Requests sent to the broadcast MAC address (FF:FF:FF:FF:FF:FF) can only search and read. Set, save, reboot and factory reset need the MAC address of the device.
+   - Numeric parameters accept digits only. A value such as `12x` is refused and the stored value is kept.
+   - The Boot update command (BU) over the network is disabled. Use the ISP tool to update the Boot.
+ - Modbus:
+   - Modbus RTU: if the response from the serial device is damaged, the request is sent again up to 3 times (read and write).
+   - Modbus RTU: check the frame length and CRC of the response, and forward the first response after a reset.
+ - Network:
+   - Check the length of received Web, Modbus, DHCP and DNS data.
+   - Wait for the Ethernet link before the first DNS query.
+
+**Compatibility with v1.4.5**
+
+| Boot | App | Result |
+| ---- | --- | ------ |
+| CRC | CRC | Working, all functions |
+| v1.4.5 (master) | CRC | Working, but **without the Boot functions** (App CRC check at start, Boot mode changes) |
+
+ - The Configuration Tool updates the App only. To use the Boot functions, write the `_incl_boot.bin` file with the ISP tool.
+
+**Notes**
+ - Modbus RTU write: if the serial device carried out a write but its response was damaged, the same write is sent again. Check this if your device must not receive the same write twice.
+ - No retransmission is made when there is no response at all.
+ - Custom tools that change settings through the broadcast MAC address must use the MAC address of the device instead.
+
 ### latest F/W version(Boot v1.4)
 v1.4.0 Stable
  - Improvements:
